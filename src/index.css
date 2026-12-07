@@ -1,0 +1,8 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body { @apply bg-field text-ink font-sans; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible { outline: 3px solid #1B2A41; outline-offset: 2px; }
+@keyframes ring { 0% { transform: scale(1); opacity: .55 } 100% { transform: scale(1.7); opacity: 0 } }
+.ring { animation: ring 1.3s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ring { animation: none; opacity: .3 } }
