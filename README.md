@@ -1,30 +1,60 @@
-# BolSeva — voice-first government service assistant (demo)
-**Demo Prototype — Not an Official Government Portal.** BolSeva is an independent government service assistance prototype. Applications and reference numbers generated in demo mode are not official government submissions. All data is fictional and stays in your browser.
+# BolSeva
 
-## Run
-    docker compose up --build        # open http://localhost:3000
-    # or: npm install && npm run dev
-    npm test                         # 217 automated tests
-    npm run build
+BolSeva is a Hindi, English and Hinglish voice-and-text assistant for exploring services and preparing fictional applications. Registrations, complaint references and status changes are simulated.
 
-No API keys, no `.env`, no paid services. Voice uses the browser Web Speech API (Chrome/Edge/Android Chrome; `localhost` or HTTPS; microphone consent prompt). Without it, the text box runs the same conversation.
+## Run locally
 
-## What it does
-| Area | Examples (say or type) |
-|---|---|
-| Documents (Aadhaar, PAN, voter ID, licence, passport, ration, caste/domicile/EWS/birth/death/disability) | "adhar card update", "Aadhaar mein address change karwana hai", "driving licence kho gaya" — only applicable options are shown; official procedure **or** BolSeva-assisted request |
-| Jobs (UPSC CSE/CDS/NDA, SSC, Railway, Banking, PSC, police, defence, teaching, engineering, IT, PSU) | "Mujhe sarkari naukri chahiye", "UPSC ke baare mein batao", "Mera naam Rahul Sharma hai, age 23, B.Tech Computer Science, Haryana se, IAS ke liye apply karna hai" |
-| Services directory | "scholarship", "e-shram labour registration", "Udyam registration karna hai", income certificate with multi-field sentence |
-| Schemes | "Main farmer hoon aur schemes ke baare mein batao" (eligibility questions, preliminary result), "PM Kisan ke liye application taiyaar karo", registration steps |
-| Complaints | police (assault, theft, cyber fraud, threats…) with safety question + 112, civic (streetlight, garbage…), public grievance draft |
-| Control | "Mera naam change karo", "Income 3 lakh nahi, 4 lakh hai", "pichla answer hata do", "form dikhao", "cancel", "repeat that", "go back", "start again" |
-| My Applications | BOL-DOC/JOB/SVC/SCH/CMP-#### assistance IDs, statuses, continue drafts, edit, cancel, download summary, official portal links, "Clear my data" |
+Use Node.js 20, which matches the Docker image.
 
-## Honest limits
-Rule-based language understanding (not a trained model). Jobs/services/scheme details are **sample data**, never live vacancies, fees or deadlines. Eligibility results are preliminary. A complaint is a **draft/local ticket — never an FIR**. Nothing is submitted to any government system; there is no OTP/login/CAPTCHA/biometric automation. Real-microphone accuracy depends on the browser's recogniser.
+```sh
+npm ci
+npm run dev
+```
 
-## Files
-`src/nlu.js` language · `src/engine.js` router/conversation · `src/forms.js` voice-to-form engine · `src/catalog.js` sample data · `src/apps.js` tickets · `src/speech.js` speech · `src/App.jsx` UI · `test/` · see `ARCHITECTURE.md`, `CHANGELOG.md`.
+Open [localhost:3000](http://localhost:3000). No .env file or API key is required.
 
-## Built with Wispr Flow
-<!-- Fill in honestly: which prompts/specs you dictated with Wispr Flow, into which tools, with a screenshot or demo-video timestamp. -->
+```sh
+npm test
+npm run build
+```
+
+The suite uses Vitest and jsdom. Speech recognition tests use a mock of the browser speech interface.
+
+## Run with Docker
+
+```sh
+docker compose up --build
+```
+
+Open [localhost:3000](http://localhost:3000). To stop a detached service, run `docker compose down`.
+
+## Supported services
+
+| Section | Categories |
+| --- | --- |
+| Government Documents | Aadhaar Card, Driving Licence, Residence Certificate, Income Certificate |
+| Government Jobs | UPSC Civil Services, Railway Recruitment, SBI Bank Jobs, Police Recruitment, Defence Recruitment |
+| Government Schemes | Farmer Schemes (PM-KISAN), Senior Citizen Schemes (Old Age Pension), Girl Child Schemes (Sukanya Samriddhi), Housing Schemes (PMAY-Gramin) |
+| Complaint Registration | Theft, Harassment, Attack, Assault |
+
+You can speak or type. Try “Mujhe income certificate banwana hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, main Gurgaon Haryana mein rehta hoon, mera district Gurgaon hai aur meri annual family income teen lakh rupaye hai.” Review the populated form. Say “naam badlo” or use Edit to correct it, then confirm. For a demo complaint, include the date, location and time if known. Call **112** for immediate help in India.
+
+Recruitment posts and eligibility summaries are examples. Follow the link for the specific official recruitment notice. For document updates see [UIDAI](https://uidai.gov.in/en/updating-data-on-aadhaar) or [Parivahan](https://parivahan.gov.in/). For Sukanya account opening see [India Post](https://www.indiapost.gov.in/banking-services/savings).
+
+## Demonstrate status synchronization
+
+1. Confirm a new application. Its first status is **Submitted**. A fresh profile starts new applications at **1001**.
+2. Enable **Demo Admin Mode**. Open **My Applications → Update status** and save **Under Review**.
+3. Open **Demo Data** and search by number, applicant or service. Use **Edit status** to save **Accepted**, then **Rejected**. Open **Status history** to see the transitions.
+4. Ask “Application number 1001 ka status kya hai?” You can also say “ek hazaar ek” or “one zero zero one”. The assistant reads the latest status.
+5. With Demo Admin Mode enabled, say “Application 1001 ko accept kar do” and confirm the proposed change.
+
+To start a fresh demo, use **Demo Data → Clear today's applications** in Demo Admin Mode and confirm. Sample records, earlier applications and the application number sequence are retained. Say a supported scheme or job name, such as “ओल्ड एज पेंशन”, “यू पी एस सी” or “एस बी आई बैंक”, to open its information directly.
+
+## Persistence and limits
+
+- Data lives in localStorage for the same browser profile and origin. The sequence, details, timestamps, remarks and history survive refresh and browser restarts. Browser storage does not synchronize across devices.
+- Supported applications migrate from the previous demo store. Historic prefixed references remain valid aliases. Prior storage keys remain available for recovery.
+- Demo Admin Mode is a session toggle for simulation. A government integration would require server-side identity, authorization and a transactional number allocator.
+- Voice extraction is rule-based. You can correct fields before confirmation. Speech availability depends on browser support, permissions and occasionally the browser vendor’s online speech service. Text input follows the same workflow.
+- Enter fictional details only. The demo masks recognized phone numbers and removes obvious credential patterns. Use official portals for real applications and authorities for police reports.

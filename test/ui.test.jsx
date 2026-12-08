@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import App from '../src/App.jsx';
+import { createRequest, findRequest, listRequests } from '../src/apps.js';
 
 const box = () => screen.getByLabelText('Type your message');
 const send = (t) => { fireEvent.change(box(), { target: { value: t } }); fireEvent.click(screen.getByText('Bhejein')); };
@@ -20,7 +21,7 @@ describe('homepage', () => {
     expect(screen.getByText(/Aise boliye/)).toBeTruthy();
     expect(screen.getByText(/voice support nahi hai/)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Ready');
-    expect(screen.getByText(/PM12345/, { selector: 'b' })).toBeTruthy(); // seeded demo records
+    expect(screen.getByText(/Government Schemes · PM12345/)).toBeTruthy(); // seeded demo records
   });
 });
 
@@ -29,7 +30,7 @@ describe('text input drives the same engine', () => {
     render(<App />);
     send('Meri PM Kisan ki payment kab aayegi?'); await see(/Zaroor! Kripya apna application reference number/);
     send('P M one two three four five'); await see(/PM12345 hai\. Kya yeh sahi hai/);
-    fireEvent.click(screen.getByText('Haan, sahi hai')); await see('Aapki PM Kisan payment processing mein hai.');
+    fireEvent.click(screen.getByText('Haan, sahi hai')); await see(/998 review mein hai/);
     expect(within(convo()).getByTestId('record-card').textContent).toMatch(/PM12345/);
     expect((box()).value).toBe('');
   });
@@ -50,17 +51,16 @@ describe('text input drives the same engine', () => {
     render(<App />);
     send('Mera naam Ramesh Kumar hai, main Karnal Haryana mein rehta hoon, meri income 1 lakh hai, income certificate banwana hai');
     await see(/Is this correct|sahi hai/); expect(within(convo()).getByTestId('form-review').textContent).toMatch(/Ramesh Kumar.*Haryana.*1,00,000/);
-    expect(JSON.parse(localStorage.getItem('bolseva.requests.v1') || '[]').length).toBe(0);
+    expect(listRequests().length).toBe(0);
     const btn = screen.getAllByText('Haan, confirm karein').pop(); fireEvent.click(btn); fireEvent.click(btn);   // double tap
     await screen.findAllByText(/BOL-SVC-1001/, {}, { timeout: 4000 }); await new Promise((r) => setTimeout(r, 500));
-    expect(JSON.parse(localStorage.getItem('bolseva.requests.v1')).length).toBe(1);
+    expect(listRequests().length).toBe(1);
     expect(screen.getAllByText(/not an official government application number/i).length).toBeGreaterThan(0);
   });
   it('Cancel and Shuru se buttons are available during a workflow; service card switches workflow', async () => {
     render(<App />);
-    send('streetlight kharab hai'); await see(/city ya gaon/);
+    send('Meri bike chori ho gayi'); await see(/Naam/i);
     fireEvent.click(screen.getByText('Application Status')); await see(/Zaroor! Kripya apna application reference number/);
-    expect(screen.getByText(/pichla kaam band/)).toBeTruthy();
     fireEvent.click(screen.getByText('Cancel', { selector: 'button.border-rust' })); await see(/maine sab rok diya/);
   });
   it('unknown text explains and then offers options', async () => {
@@ -85,25 +85,70 @@ describe('sections, search and dashboard', () => {
   });
   it('section tabs list jobs, services, schemes, complaints and emergency numbers', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Government Jobs' })); fireEvent.click(screen.getByText('SSC CGL (Combined Graduate Level)')); await see(/SAMPLE information, not a live notification/);
-    fireEvent.click(screen.getByRole('tab', { name: 'Police & Civic Complaints' })); expect(screen.getByText('Cyber fraud')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Government Jobs' })); fireEvent.click(screen.getByText('Railway Recruitment')); await see(/SAMPLE information, not a live notification/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Complaint Registration' })); expect(screen.getByText('Harassment')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Emergency' })); expect(screen.getByTestId('emergency-card').textContent).toMatch(/112/);
-    for (const n of ['Government Documents', 'Government Services', 'Government Schemes']) expect(screen.getByRole('tab', { name: n })).toBeTruthy();
-  });
-  it('My Applications: draft can be continued, confirmed request can be marked ready or cancelled; summary download offered', async () => {
-    render(<App />);
-    send('Udyam business registration karna hai'); await see(/Aapka naam kya hai/); send('Mera naam Sunita Devi hai'); await see(/Maine yeh note kiya/);
-    fireEvent.click(screen.getByText('Application Status')); await see(/Zaroor! Kripya apna application reference number/);
-    await vi.waitFor(() => expect(screen.getByText('Continue')).toBeTruthy());           // unfinished form saved as a draft
-    fireEvent.click(screen.getByText('Continue')); await vi.waitFor(() => expect(screen.getAllByText(/Aap kis pate par rehte hain/).length).toBe(2));
-    send('Sector 5 Hisar Haryana mein rehti hoon'); await see(/sahi hai/);
-    fireEvent.click(screen.getAllByText('Haan, confirm karein').pop()); await screen.findAllByText(/BOL-SVC-1001/, {}, { timeout: 4000 });
-    await vi.waitFor(() => expect(screen.getByText('Mark ready for official submission')).toBeTruthy()); expect(screen.getByText('Download summary')).toBeTruthy();
-    fireEvent.click(screen.getByText('Mark ready for official submission')); await screen.findByText('Ready for official submission');
-    fireEvent.click(screen.getAllByText('Cancel', { selector: 'button.text-rust' }).pop()); await screen.findByText('Cancelled');
-    fireEvent.click(screen.getByText('Clear my data')); expect(screen.queryByText('Cancelled')).toBeNull();
+    for (const n of ['Government Documents', 'Government Schemes']) expect(screen.getByRole('tab', { name: n })).toBeTruthy();
   });
   it('shows the required disclaimer and Google-free privacy text', () => {
     render(<App />); expect(screen.getByText(/independent government service assistance prototype/)).toBeTruthy(); expect(screen.getByText(/Applications and reference numbers generated in demo mode are not official government submissions/)).toBeTruthy();
+  });
+  it('synchronizes status edits from both dashboards and retains history after remount', async () => {
+    const view = render(<App />);
+    send('Mera naam Aman hai, mera pata Bangalore hai, meri income 2 lakh hai, income certificate banwana hai');
+    fireEvent.click(await screen.findByRole('button', { name: 'Haan, confirm karein' }));
+    const mine = within(screen.getByRole('region', { name: 'My Applications' }));
+    const demo = within(screen.getByRole('region', { name: 'Demo Administration Dashboard' }));
+    await mine.findByText(/#1001/);
+    expect(mine.queryByText('Update status')).toBeNull();
+    expect(demo.queryByText('Edit status')).toBeNull();
+    fireEvent.change(demo.getByLabelText('Search applications'), { target: { value: '1001 Aman' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Demo Admin Mode/ }));
+    const save = (scope, label, status) => {
+      fireEvent.click(scope.getByText(label));
+      fireEvent.change(scope.getByLabelText('Demo status'), { target: { value: status } });
+      fireEvent.click(scope.getByRole('button', { name: 'Save status' }));
+    };
+    save(mine, 'Update status', 'review');
+    expect(demo.getByText('Under Review', { selector: 'span' })).toBeTruthy();
+    save(demo, 'Edit status', 'approved');
+    expect(mine.getByText('Accepted', { selector: 'span' })).toBeTruthy();
+    save(demo, 'Edit status', 'rejected');
+    expect(mine.getByText('Rejected', { selector: 'span' })).toBeTruthy();
+    expect(demo.getByText('Rejected', { selector: 'span' })).toBeTruthy();
+    expect(findRequest('1001').statusHistory.map(({ status }) => status)).toEqual(['submitted', 'review', 'approved', 'rejected']);
+    view.unmount();
+    render(<App />);
+    expect(within(screen.getByRole('region', { name: 'My Applications' })).getByText('Rejected', { selector: 'span' })).toBeTruthy();
+    send('Check application status 1001');
+    expect(within(await screen.findByTestId('record-card')).getByText('Rejected')).toBeTruthy();
+  });
+  it('clears only applications created today after an admin explicitly confirms', () => {
+    const newRecord = () => createRequest({ prefix: 'DOC', title: 'Aadhaar card', fields: { name: 'Demo User' } });
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    vi.setSystemTime(yesterday);
+    let older;
+    try { older = newRecord(); } finally { vi.useRealTimers(); }
+    const today = newRecord();
+    render(<App />);
+    const mine = within(screen.getByRole('region', { name: 'My Applications' }));
+    const demo = within(screen.getByRole('region', { name: 'Demo Administration Dashboard' }));
+    expect(demo.queryByText("Clear today's applications")).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Demo Admin Mode' }));
+    const open = () => fireEvent.click(demo.getByRole('button', { name: "Clear today's applications" }));
+    open();
+    fireEvent.click(demo.getByRole('button', { name: 'Keep applications' }));
+    expect(findRequest(today.id)).not.toBeNull();
+    open();
+    fireEvent.click(demo.getByRole('button', { name: "Delete today's applications" }));
+    expect(demo.getByText('Cleared 1 demo application.')).toBeTruthy();
+    expect(mine.queryByText(/#1002/)).toBeNull();
+    expect(demo.queryByText(/#1002/)).toBeNull();
+    expect(mine.getByText(/#1001/)).toBeTruthy();
+    expect(findRequest('998')).not.toBeNull();
+    expect(findRequest(older.id)).not.toBeNull();
+    expect(findRequest(today.id)).toBeNull();
+    expect(newRecord().applicationNumber).toBe('1003');
   });
 });

@@ -2,10 +2,10 @@ import { useState, useRef, useEffect } from 'react';
 import { handle, fresh } from './engine.js';
 import { detectLang } from './nlu.js';
 import { speak, stopSpeak, startListening, abortListen, srSupported, hasVoice, onVoicesChange } from './speech.js';
-import { SCHEMES, STATUS, loadAll, resetDemo } from './data.js';
-import { DOCS, searchCatalog } from './forms.js';
-import { JOBS, SERVICE_DIR, SCHEME_EXTRA } from './catalog.js';
-import { listRequests, setStatus, clearRequests, summaryText, STATUSES } from './apps.js';
+import { SCHEMES, STATUS } from './data.js';
+import { DOCS, POLICE, searchCatalog } from './forms.js';
+import { JOBS } from './catalog.js';
+import { clearApplicationsCreatedOn, getAllApplications, getStorageNotice, setStatus, summaryText, STATUSES, DEMO_STATUSES, searchApplications, CATEGORY_LABELS, redactTranscript } from './apps.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IDX = { hl: 0, en: 1, hi: 2 };
@@ -16,9 +16,10 @@ const SERVICES = [
   { id: 'schemes', title: 'Sarkari Yojanayein', sub: 'Government Schemes' },
   { id: 'status', title: 'Application Status', sub: 'Status check karein' },
   { id: 'apply', title: 'Service ke liye Apply', sub: 'Apply for Services' },
-  { id: 'complaint', title: 'Shikayat Darj Karein', sub: 'Civic Complaints' },
+  { id: 'complaint', title: 'Shikayat Darj Karein', sub: 'Complaint Registration' },
 ];
-const EXAMPLES = ['Which schemes am I eligible for?', 'PM Kisan ke liye registration kaise karein?', 'Meri PM Kisan ki payment kab aayegi?', 'मुझे इनकम सर्टिफिकेट बनवाना है', 'Hamare area mein streetlight kharab hai', 'Can you hear me?'];
+const SCHEME_CATEGORIES = { pmkisan: 'Farmer Schemes', pension: 'Senior Citizen Schemes', sukanya: 'Girl Child Schemes', awas: 'Housing Schemes' };
+const EXAMPLES = ['Which schemes am I eligible for?', 'PM Kisan ke liye registration kaise karein?', 'Meri PM Kisan ki payment kab aayegi?', 'मुझे इनकम सर्टिफिकेट बनवाना है', 'Meri bike chori ho gayi', 'Can you hear me?'];
 const WELCOME = { who: 'bot', text: 'Namaste! Main BolSeva hoon. Mic dabakar boliye, ya neeche likhiye. Jaise: "Meri PM Kisan ki payment kab aayegi?"' };
 // Separate, specific messages for each kind of microphone problem: [Roman Hindi, English, Devanagari]
 const MICERR = {
@@ -49,16 +50,73 @@ function Chakra({ size = 40 }) {   // 24-spoke wheel, flag-inspired decoration o
 }
 const Tricolor = ({ h = 'h-1.5' }) => <div className="flex flex-col" aria-hidden="true"><div className={`${h} bg-[#FF9933]`} /><div className={`${h} bg-white`} /><div className={`${h} bg-[#138808]`} /></div>;
 
-function Badge({ k }) {
-  const c = { cancelled: 'bg-rust text-white', approved: 'bg-leaf text-white', processing: 'bg-marigold text-ink', review: 'bg-marigold text-ink', submitted: 'bg-ink text-white' }[k];
-  return <span className={`px-3 py-1 rounded-full text-sm font-semibold ${c || 'bg-ink/10'}`}>{STATUS[k]?.label || k}</span>;
+const STATUS_COLORS = { submitted: 'bg-blue-100 text-blue-900', review: 'bg-orange-100 text-orange-900', additional: 'bg-yellow-100 text-yellow-900', approved: 'bg-green-100 text-green-900', rejected: 'bg-red-100 text-red-900', completed: 'bg-green-100 text-green-900', cancelled: 'bg-gray-200 text-gray-900' };
+function Applications({ records, demo = false, admin, refresh, onEdit, onClear }) {
+  const [query, setQuery] = useState(''), [category, setCategory] = useState(''), [status, setFilter] = useState(''), [feedback, setFeedback] = useState('');
+  const [clearDay, setClearDay] = useState(null);
+  const visible = demo ? searchApplications(query, category, status, records) : records;
+  const title = demo ? 'Demo Administration Dashboard' : 'My Applications';
+  const prefix = demo ? 'demo' : 'mine';
+  const date = (value) => new Date(value).toLocaleString();
+  return <section id={demo ? 'demo-data' : 'my-applications'} className="px-4 md:px-0 mt-8" aria-label={title}>
+    <h2 className="mb-2 text-lg font-extrabold">{title}</h2>
+    {demo && <div className="mb-3 flex flex-wrap gap-2 text-sm">
+      <input aria-label="Search applications" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Number, service or applicant" className="rounded-lg border-2 border-ink/30 bg-white p-2" />
+      <select aria-label="Filter application category" value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border-2 border-ink/30 bg-white p-2"><option value="">All categories</option>{Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+      <select aria-label="Filter application status" value={status} onChange={(e) => setFilter(e.target.value)} className="rounded-lg border-2 border-ink/30 bg-white p-2"><option value="">All statuses</option>{Object.entries(STATUSES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+    </div>}
+    {demo && admin && (clearDay ? <div className="mb-3 rounded-lg border border-rust bg-white p-3 text-sm" role="group" aria-label="Confirm application cleanup">
+      <p>Delete all locally created demo applications from {clearDay.toLocaleDateString()}? This cannot be undone.</p>
+      <div className="mt-2 flex gap-2">
+        <button type="button" className="rounded bg-rust px-3 py-1 font-semibold text-white" onClick={() => {
+          const count = onClear(clearDay);
+          setClearDay(null);
+          setFeedback(count ? `Cleared ${count} demo application${count === 1 ? '' : 's'}.` : 'No new applications to clear for this date.');
+        }}>Delete today's applications</button>
+        <button type="button" className="rounded border border-ink/30 px-3 py-1" onClick={() => setClearDay(null)}>Keep applications</button>
+      </div>
+    </div> : <button type="button" className="mb-3 rounded-lg border border-rust px-3 py-2 text-sm font-semibold text-rust" onClick={() => setClearDay(new Date())}>Clear today's applications</button>)}
+    {feedback && <p role="status" className="text-sm text-leaf">{feedback}</p>}
+    {!visible.length && <p className="text-sm text-ink/60">No matching applications.</p>}
+    <ul className="space-y-2">{visible.map((r) => <li key={r.id} className="rounded-xl border-2 border-ink/15 bg-white p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2"><div><b>#{r.applicationNumber} · {r.title}</b><div className="text-sm text-ink/70">{r.applicantName || 'Applicant unspecified'} · {CATEGORY_LABELS[r.category]} · {r.id}</div></div><Badge k={r.status} /></div>
+      <p className="text-xs text-ink/70">Created {date(r.createdAt)} · Updated {date(r.updatedAt)}</p>
+      <div className="mt-2 flex flex-wrap items-start gap-3 text-sm">
+        {onEdit && r.formId && <button className="font-semibold underline" onClick={() => onEdit(r)}>{r.status === 'awaiting' ? 'Continue' : 'Edit details'}</button>}
+        <details><summary className="cursor-pointer font-semibold">View details</summary><dl>{Object.entries(r.fields).filter(([, value]) => value != null).map(([key, value]) => <div key={key}><dt className="inline font-semibold">{key} </dt><dd className="inline">{String(value)}</dd></div>)}</dl>{r.portal && <a className="underline" href={r.portal} target="_blank" rel="noreferrer">Official portal</a>}</details>
+        <details><summary className="cursor-pointer font-semibold">Status history</summary><ol>{r.statusHistory.map((entry, index) => <li key={index}>{STATUSES[entry.status]} · {date(entry.timestamp)}{entry.remarks && ' · ' + entry.remarks}</li>)}</ol></details>
+        {!demo && <a download={r.id + '.txt'} href={'data:text/plain;charset=utf-8,' + encodeURIComponent(summaryText(r))} className="underline">Download summary</a>}
+      </div>
+      {admin && <details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold">{demo ? 'Edit status' : 'Update status'}</summary>
+        <form key={r.updatedAt} className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!admin) return;
+          const form = new FormData(event.currentTarget);
+          if (setStatus(r.id, form.get('status'), String(form.get('remarks')).trim())) {
+            refresh(); setFeedback('Demo status saved for application ' + r.applicationNumber + '.');
+            event.currentTarget.closest('details').open = false;
+          }
+        }}>
+          <label htmlFor={prefix + '-status-' + r.id}>Demo status <select id={prefix + '-status-' + r.id} name="status" defaultValue={Object.hasOwn(DEMO_STATUSES, r.status) ? r.status : ''} className="rounded border border-ink/30 p-1" required><option value="" disabled>Choose a status</option>{Object.entries(DEMO_STATUSES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <label>Remarks <input name="remarks" defaultValue={r.remarks || ''} maxLength={300} className="rounded border border-ink/30 p-1" /></label>
+          <button type="submit" className="rounded bg-ink px-3 py-1 text-white">Save status</button>
+        </form>
+      </details>}
+    </li>)}</ul>
+  </section>;
 }
-function Card({ card, onAct, active }) {
+
+function Badge({ k }) {
+  const c = STATUS_COLORS[k];
+  return <span className={`px-3 py-1 rounded-full text-sm font-semibold ${c || 'bg-ink/10'}`}>{STATUSES[k] || STATUS[k]?.label || k}</span>;
+}
+function Card({ card, onAct, active, requests }) {
   if (card.type === 'record') {
     const r = card.rec;
+    const latest = requests.find((entry) => entry.id === r.id);
     return (
       <div className="mt-2 rounded-xl border-2 border-ink/15 bg-field p-3 text-sm" data-testid="record-card">
-        <div className="flex items-center justify-between"><b className="text-base">{r.ref}</b><Badge k={r.status} /></div>
+        <div className="flex items-center justify-between"><b className="text-base">#{r.applicationNumber} · {r.ref}</b><Badge k={latest?.status || r.status} /></div>
         <div className="mt-1">{r.scheme}</div>
         {r.name && <div className="text-ink/70">{r.name}{r.state ? ` - ${r.state}` : ''}</div>}
         <div className="text-ink/50">{r.date}</div>
@@ -68,7 +126,7 @@ function Card({ card, onAct, active }) {
   if (card.type === 'form-review') return (
     <div className="mt-2 rounded-xl border-2 border-ink/15 bg-field p-3 text-sm" data-testid="form-review">
       <b className="text-base">{card.title}</b>
-      <dl className="mt-1">{card.rows.map((r) => <div key={r.key} className="flex justify-between gap-3 py-1 border-b border-ink/10 last:border-0"><dt className="text-ink/60">{r.label}</dt><dd className="font-semibold text-right">{r.value}</dd></div>)}</dl>
+      <dl className="mt-1">{card.rows.map((r) => <div key={r.key} className="flex justify-between gap-3 py-1 border-b border-ink/10 last:border-0"><dt className="text-ink/60">{r.label}</dt><dd className="flex items-center gap-2 font-semibold text-right">{r.value}{active && <button type="button" aria-label={`Edit ${r.label}`} onClick={() => onAct({ cmd: 'editfield', value: r.key, label: `Edit ${r.label}` })} className="rounded border border-ink/30 px-2 py-1">Edit</button>}</dd></div>)}</dl>
       {card.note && <p className="mt-2 text-rust">{card.note}</p>}
     </div>
   );
@@ -78,12 +136,15 @@ function Card({ card, onAct, active }) {
       <div className="mt-1 grid grid-cols-2 gap-1">{[['112', 'All emergencies'], ['1930', 'Cyber fraud'], ['181', 'Women helpline'], ['1098', 'Childline'], ['108', 'Ambulance']].map(([n, d]) => <a key={n} href={`tel:${n}`} className="px-2 py-1.5 rounded-lg border-2 border-rust font-semibold">{n} · {d}</a>)}</div>
     </div>
   );
-  if (card.type === 'ticket') return (
+  if (card.type === 'ticket') {
+    const latest = requests.find((entry) => entry.id === card.rec.id);
+    return (
     <div className="mt-2 rounded-xl border-2 border-leaf bg-field p-3 text-sm" data-testid="ticket-card">
-      <div className="flex items-center justify-between"><b className="text-base">{card.rec.id}</b><Badge k="submitted" /></div>
+      <div className="flex items-center justify-between"><b className="text-base">#{card.rec.applicationNumber} · {card.rec.id}</b><Badge k={latest?.status || card.rec.status} /></div>
       <div>{card.rec.title}</div><div className="mt-1 text-rust">BolSeva assistance ID — not an official government application number.</div>
     </div>
-  );
+    );
+  }
   if (card.type === 'preview') return (
     <dl className="mt-2 rounded-xl border-2 border-ink/15 bg-field p-3 text-sm">
       {card.rows.map((r) => (
@@ -109,22 +170,20 @@ function Card({ card, onAct, active }) {
   return null;
 }
 
-const COMPLAINTS = [['Theft', 'Meri chori ho gayi hai, police complaint karni hai'], ['Assault (maarpeet)', 'Mere saath maarpeet hui hai, police complaint karni hai'], ['Cyber fraud', 'Online fraud hua hai, police complaint karni hai'], ['Threats', 'Mujhe dhamki mil rahi hai, police complaint karni hai'], ['Streetlight', 'Hamare area mein streetlight kharab hai'], ['Garbage', 'Hamare area mein kachra nahi uth raha, shikayat karni hai'], ['Corruption / grievance', 'Mujhe bhrashtachar ki shikayat karni hai']];
-function Browse({ onPick, onText }) {
+function Browse({ onPick }) {
   const [tab, setTab] = useState('documents'), [q, setQ] = useState('');
   const hits = searchCatalog(q);
-  const lists = { documents: Object.entries(DOCS).map(([id, d]) => [d.title, `doc:menu:${id}`]), jobs: JOBS.map((j) => [j.title, `job:info:${j.id}`]), services: SERVICE_DIR.map((d) => [d.title, `svc:info:${d.id}`]), schemes: [...Object.entries(SCHEMES), ...Object.entries(SCHEME_EXTRA)].map(([id, x]) => [x.name, `scheme:info:${id}`]) };
-  const TABS = [['documents', 'Government Documents'], ['jobs', 'Government Jobs'], ['services', 'Government Services'], ['schemes', 'Government Schemes'], ['complaints', 'Police & Civic Complaints'], ['emergency', 'Emergency']];
+  const lists = { documents: Object.entries(DOCS).map(([id, d]) => [d.title, 'doc:menu:' + id]), jobs: JOBS.map((j) => [j.title, 'job:info:' + j.id]), schemes: Object.entries(SCHEMES).map(([id, sc]) => [SCHEME_CATEGORIES[id] + ' · ' + sc.name, 'scheme:info:' + id]), complaints: POLICE.map((c) => [c.title, 'complaint:' + c.id]) };
+  const TABS = [['documents', 'Government Documents'], ['jobs', 'Government Jobs'], ['schemes', 'Government Schemes'], ['complaints', 'Complaint Registration'], ['emergency', 'Emergency']];
   return (
     <section className="px-4 md:px-0 mt-6" aria-label="Browse government services">
       <h2 className="font-extrabold text-lg">Sab sevayein (Browse)</h2>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Khojein: aadhaar, UPSC, scholarship..." aria-label="Search services, documents, jobs and schemes" className="mt-2 w-full rounded-xl border-2 border-ink px-4 py-3 bg-white" />
       {q && <ul className="mt-2 space-y-1" data-testid="search-results">{hits.length ? hits.map((h) => <li key={h.value}><button onClick={() => onPick(h.value, h.label)} className="w-full text-left px-3 py-2 rounded-lg bg-white border-2 border-ink/15"><b>{h.label}</b> <span className="text-xs text-ink/60">{h.type}</span></button></li>) : <li className="text-sm text-ink/60">Kuch nahi mila. Boliye ya likhiye, main madad karunga.</li>}</ul>}
       <div className="mt-3 flex flex-wrap gap-2" role="tablist">{TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`px-3 py-2 rounded-lg border-2 border-ink text-sm font-semibold ${tab === id ? 'bg-ink text-white' : 'bg-white'}`}>{label}</button>)}
-        <a href="#my-applications" className="px-3 py-2 rounded-lg border-2 border-ink text-sm font-semibold bg-white">My Applications</a></div>
+        <button onClick={() => onPick("help", "Help")} className="px-3 py-2 rounded-lg border-2 border-ink text-sm font-semibold bg-white">Help</button><a href="#demo-data" className="px-3 py-2 rounded-lg border-2 border-ink text-sm font-semibold bg-white">Demo Data</a><a href="#my-applications" className="px-3 py-2 rounded-lg border-2 border-ink text-sm font-semibold bg-white">My Applications</a></div>
       <div className="mt-3 flex flex-wrap gap-2">
         {lists[tab]?.map(([label, value]) => <button key={value} onClick={() => onPick(value, label)} className="px-3 py-2 rounded-xl border-2 border-ink/30 bg-white text-sm text-left">{label}</button>)}
-        {tab === 'complaints' && COMPLAINTS.map(([label, t]) => <button key={label} onClick={() => onText(t, label)} className="px-3 py-2 rounded-xl border-2 border-ink/30 bg-white text-sm">{label}</button>)}
         {tab === 'emergency' && <Card card={{ type: 'emergency' }} />}
       </div>
     </section>
@@ -136,8 +195,14 @@ export default function App() {
   const [mic, setMic] = useState('idle');
   const [msgs, setMsgs] = useState([WELCOME]);
   const [text, setText] = useState('');
-  const [records, setRecords] = useState(loadAll());
-  const [reqs, setReqs] = useState(listRequests());
+  const [admin, setAdmin] = useState(false);
+  const adminRef = useRef(false);
+  const [reqs, setReqs] = useState(getAllApplications());
+  useEffect(() => {
+    const sync = () => setReqs(getAllApplications());
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
   const [auto, setAuto] = useState(true);
   const [heard, setHeard] = useState('');
   const [consent, setConsent] = useState(() => { try { return sessionStorage.getItem('bolseva.consent') === '1'; } catch { return false; } });
@@ -165,13 +230,13 @@ export default function App() {
     const id = ++runId.current;               // a newer action always replaces an older one (also prevents double handling)
     abortListen(); stopSpeak();
     const l = resolve(input.text);
-    if (label) push({ who: 'user', text: label, voice: input.via === 'voice' });
+    if (label) push({ who: 'user', text: redactTranscript(label), voice: input.via === 'voice' });
     setMic('processing'); await sleep(250);
     if (id !== runId.current) return;
-    const r = handle(st.current, input, l);
+    const r = handle(st.current, { ...input, admin: adminRef.current }, l);
     st.current = r.state; setHeard('');
     push(...r.msgs.map((m) => ({ who: 'bot', ...m })));
-    setRecords(loadAll()); setReqs(listRequests());
+    setReqs(getAllApplications());
     if (r.focus) inputRef.current?.focus();
     setMic('speaking');
     await speak(r.msgs.map((m) => m.speak || m.text).join(' '));
@@ -203,10 +268,10 @@ export default function App() {
     stopSpeak(); runId.current += 1; setHeard(''); setMic('listening');
     const code = langRef.current === 'en' || (langRef.current === 'auto' && last.current === 'en') ? 'en-IN' : 'hi-IN';
     startListening(code, {
-      onInterim: (t) => setHeard(t),
+      onInterim: (t) => setHeard(redactTranscript(t)),
       onFinal: (alts, conf) => {
         if (conf > 0 && conf < 0.4) return recFail('unclear');
-        fails.current = 0; setHeard(alts[0]);
+        fails.current = 0; setHeard(redactTranscript(alts[0]));
         run({ text: alts[0], alts, via: 'voice' }, alts[0]);
       },
       onError: (e) => recFail(e),
@@ -218,16 +283,27 @@ export default function App() {
   const stopSpeaking = () => { stopSpeak(); runId.current += 1; setMic('idle'); };
   const onMic = () => { if (mic === 'processing') return; if (mic === 'listening') stopListening(); else startListen(); };
   const resetAll = () => { abortListen(); stopSpeak(); runId.current += 1; st.current = fresh(); fails.current = 0; setHeard(''); setMic('idle'); setText(''); setMsgs([WELCOME]); };
+  const clearToday = (day) => {
+    if (!adminRef.current) return 0;
+    const removed = clearApplicationsCreatedOn(day);
+    const ids = new Set(removed.map((record) => record.id));
+    if (ids.has(st.current.form?.draftId)) {
+      abortListen(); stopSpeak(); runId.current += 1; st.current = fresh(); setHeard(''); setMic('idle');
+    }
+    setMsgs((messages) => messages.filter((message) => !ids.has(message.card?.rec?.id)));
+    setReqs(getAllApplications());
+    return removed.length;
+  };
   const act = (a) => {
     if (a.cmd === 'link') return void window.open(a.value, '_blank', 'noopener,noreferrer');
     if (a.cmd === 'listen') return startListen();
     if (a.cmd === 'type') { abortListen(); setMic('idle'); return inputRef.current?.focus(); }
     run({ cmd: a.cmd, value: a.value, kind: a.kind, text: a.text || '' }, a.label);
-    setTimeout(() => setReqs(listRequests()), 600);
+    setTimeout(() => setReqs(getAllApplications()), 600);
   };
   const submitText = (e) => { e.preventDefault(); const t = text.trim(); if (t) { setText(''); run({ text: t, alts: [t], via: 'text' }, t); } };
   const lastBot = msgs.map((m, i) => (m.who === 'bot' ? i : -1)).filter((i) => i >= 0).pop();
-  const flowActive = !!st.current.flow;
+  const flowActive = !!(st.current.flow || st.current.form || st.current.statusChange);
   const showHiNote = (lang === 'hi' || (lang === 'auto' && last.current === 'hi')) && typeof speechSynthesis !== 'undefined' && !hasVoice('hi');
 
   return (
@@ -253,8 +329,8 @@ export default function App() {
         <div>
           <section className="px-4 md:px-0 flex flex-col items-center" aria-label="Voice control">
             <div className="relative my-5">
-              {mic === 'listening' && <span className="ring absolute inset-0 rounded-full bg-marigold" />}
-              <button onClick={onMic} aria-label={MIC_LABEL[mic]} className="relative w-36 h-36 rounded-full bg-marigold border-4 border-ink text-ink flex items-center justify-center active:scale-95">
+              {mic === 'listening' && <span className="ring absolute inset-0 rounded-full bg-mic" />}
+              <button onClick={onMic} aria-label={MIC_LABEL[mic]} className="relative w-36 h-36 rounded-full bg-mic border-4 border-ink text-ink flex items-center justify-center active:scale-95">
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z" /></svg>
               </button>
             </div>
@@ -285,7 +361,7 @@ export default function App() {
             </button>
           </section>
 
-          <Browse onPick={(value, label) => run({ cmd: 'prepare', value, text: '' }, label)} onText={(t, label) => run({ text: t, alts: [t], via: 'text' }, label)} />
+          <Browse onPick={(value, label) => run({ cmd: 'prepare', value, text: '' }, label)} />
 
           <section className="px-4 md:px-0 mt-6" aria-label="Example commands">
             <h2 className="font-extrabold text-lg">Aise boliye (Try saying)</h2>
@@ -312,7 +388,7 @@ export default function App() {
                     <div className={`max-w-[92%] rounded-2xl px-4 py-3 ${m.who === 'user' ? 'bg-ink text-white' : m.error ? 'bg-white border-2 border-rust' : 'bg-white border-2 border-ink/15'}`}>
                       {m.title && <p className="font-extrabold text-rust text-lg">{m.title}</p>}
                       <p className="whitespace-pre-line">{m.text}</p>
-                      {m.card && <Card card={m.card} onAct={act} active={active} />}
+                      {m.card && <Card card={m.card} onAct={act} active={active} requests={reqs} />}
                       {m.actions && <div className="mt-3 flex flex-wrap gap-2">
                         {m.actions.map((a) => (
                           <button key={a.label} disabled={!active} onClick={() => act(a)} className={`px-4 py-2.5 rounded-xl font-bold border-2 disabled:opacity-40 ${a.kind === 'ok' ? 'bg-leaf border-leaf text-white' : 'bg-white border-ink'}`}>{a.label}</button>
@@ -330,41 +406,13 @@ export default function App() {
             <p className="mt-2 text-xs text-ink/60">Kripya Aadhaar number, OTP ya bank details kabhi na batayein. BolSeva yeh kabhi nahi maangta.</p>
           </section>
 
-          <section id="my-applications" className="px-4 md:px-0 mt-8" aria-label="My applications">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-extrabold text-lg">My Applications (BolSeva assistance)</h2>
-              <button onClick={() => { clearRequests(); setReqs([]); }} className="text-sm underline">Clear my data</button>
-            </div>
-            {reqs.length === 0 && <p className="text-sm text-ink/60">Abhi koi request nahi. Try: "Aadhaar mein address change karwana hai" ya "UPSC ke liye apply karna hai".</p>}
-            <ul className="space-y-2">{reqs.map((r) => (
-              <li key={r.id} className="bg-white rounded-xl border-2 border-ink/15 p-3">
-                <div className="flex items-center justify-between gap-2"><div><b>{r.id}</b><div className="text-sm text-ink/70">{r.title}</div></div><span className="px-3 py-1 rounded-full text-sm font-semibold bg-ink/10">{STATUSES[r.status]}</span></div>
-                <div className="mt-2 flex flex-wrap gap-2 text-sm">
-                  <a href={r.portal} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-lg border-2 border-ink font-semibold">Official portal</a>
-                  <button onClick={() => { const u = URL.createObjectURL(new Blob([summaryText(r)], { type: 'text/plain' })); const a = document.createElement('a'); a.href = u; a.download = `${r.id}.txt`; a.click(); URL.revokeObjectURL(u); }} className="px-3 py-1.5 rounded-lg border-2 border-ink/30">Download summary</button>
-                  {r.formId && r.status !== 'cancelled' && <button onClick={() => run({ cmd: 'resume_request', value: r.id, text: '' }, `${r.status === 'awaiting' ? 'Continue' : 'Edit'} ${r.id}`)} className="px-3 py-1.5 rounded-lg border-2 border-leaf text-leaf font-semibold">{r.status === 'awaiting' ? 'Continue' : 'Edit'}</button>}
-                  {r.status === 'confirmed_local' && <button onClick={() => { setStatus(r.id, 'ready_official'); setReqs(listRequests()); }} className="px-3 py-1.5 rounded-lg border-2 border-ink/30">Mark ready for official submission</button>}
-                  {r.status !== 'cancelled' && <button onClick={() => { setStatus(r.id, 'cancelled'); setReqs(listRequests()); }} className="px-3 py-1.5 rounded-lg border-2 border-rust text-rust">Cancel</button>}
-                </div>
-              </li>))}</ul>
-            <p className="mt-2 text-xs text-ink/60">Yeh BolSeva ke local IDs hain — official sarkari application number nahi. Kripya Aadhaar/PAN number ya OTP kabhi na batayein.</p>
-          </section>
-
-          <section className="px-4 md:px-0 mt-8" aria-label="My requests">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-extrabold text-lg">Meri Requests (demo)</h2>
-              <button onClick={() => setRecords(resetDemo())} className="text-sm underline">Demo data reset</button>
-            </div>
-            <ul className="space-y-2">
-              {records.map((r) => (
-                <li key={r.ref} className="bg-white rounded-xl border-2 border-ink/15 p-3 flex items-center justify-between gap-2">
-                  <div><b>{r.ref}</b><div className="text-sm text-ink/70">{r.scheme}</div></div><Badge k={r.status} />
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 rounded overflow-hidden"><Tricolor /></div>
-            <p className="mt-3 text-xs text-ink/60">Saara data kalpanik (fictional) hai aur sirf aapke browser mein save hota hai. Yeh live sarkari records nahi dikhata.</p>
-          </section>
+          <div className="mx-4 mt-8 rounded-xl border-2 border-ink/15 bg-white p-3 md:mx-0">
+            <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={admin} onChange={(e) => { adminRef.current = e.target.checked; setAdmin(e.target.checked); }} /> Demo Admin Mode</label>
+            <p className="text-sm text-ink/70">Enable simulated status changes for this session. Records are stored in this browser.</p>
+            {getStorageNotice() && <p className="mt-1 text-sm text-rust">{getStorageNotice()}</p>}
+          </div>
+          <Applications records={reqs.filter((r) => !r.seed)} admin={admin} refresh={() => setReqs(getAllApplications())} onEdit={(r) => run({ cmd: "resume_request", value: r.id }, "Edit " + r.id)} />
+          <Applications records={reqs} demo admin={admin} refresh={() => setReqs(getAllApplications())} onClear={clearToday} />
         </div>
       </div>
     </div>

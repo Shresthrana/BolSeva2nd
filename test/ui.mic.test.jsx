@@ -15,7 +15,7 @@ const live = () => sessions.filter((s) => s.started && !s.aborted);
 const status = () => screen.getByRole('status').textContent;
 beforeEach(async () => { sessionStorage.setItem('bolseva.consent', '1'); sessions.length = 0; localStorage.clear(); window.SpeechRecognition = FakeSR; vi.resetModules(); App = (await import('../src/App.jsx')).default; });
 afterEach(() => { cleanup(); delete window.SpeechRecognition; });
-const startMic = () => { render(<App />); fireEvent.click(screen.getByRole('checkbox')); /* auto-listen off */ fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); };
+const startMic = () => { render(<App />); fireEvent.click(screen.getByRole('checkbox', { name: /Jawab ke baad mic/ })); /* auto-listen off */ fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); };
 
 describe('microphone', () => {
   it('shows Listening and a Stop Listening button; Stop aborts the session', () => {
@@ -32,6 +32,12 @@ describe('microphone', () => {
     act(() => sessions[0].say('Meri PM Kisan ki payment kab aayegi', 0.9)); expect(status()).toBe('Processing');
     await screen.findByText(/Zaroor! Kripya apna application reference number/, {}, { timeout: 4000 });
     expect(screen.getAllByText('Meri PM Kisan ki payment kab aayegi').length).toBeGreaterThan(0);
+  });
+  it('opens Old Age Pension directly from a Hindi speech transcript', async () => {
+    startMic();
+    act(() => sessions[0].say('खोजना चाहिए मेरे को ओल्ड एज पेंशन', 0.9));
+    await screen.findByText(/Old Age Pension[\s\S]*Benefit:/, {}, { timeout: 4000 });
+    expect(screen.queryByText('सरकारी योजना चुनिए।')).toBeNull();
   });
   it('low confidence -> "Awaaz saaf nahi aayi" with Retry and Type buttons that work', () => {
     startMic(); act(() => sessions[0].say('mumble', 0.2));
@@ -52,12 +58,16 @@ describe('microphone', () => {
     expect(screen.getByText(/Dikkat bani hui hai/)).toBeTruthy(); expect(screen.getAllByText('Shikayat Darj Karein').length).toBeGreaterThan(1);
   });
   it('a microphone error never loses confirmed workflow data', async () => {
-    startMic(); act(() => sessions[0].say('income certificate banwana hai')); await screen.findByText(/Aapka naam kya hai/, {}, { timeout: 4000 });
+    startMic(); act(() => sessions[0].say('income certificate banwana hai')); await screen.findByText(/ek saath bol sakte hain: Naam, Pata, State, Saalana aamdani/, {}, { timeout: 4000 });
     fireEvent.change(screen.getByLabelText('Type your message'), { target: { value: 'Ramesh Kumar' } }); fireEvent.click(screen.getByText('Bhejein'));
-    await screen.findByText(/Ramesh Kumar/, {}, { timeout: 4000 });
+    await screen.findByText(/Aap kis pate par rehte hain/, {}, { timeout: 4000 });
     fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein', {}, { timeout: 4000 })); act(() => sessions[sessions.length - 1].fail('no-speech'));
     fireEvent.change(screen.getByLabelText('Type your message'), { target: { value: 'Sector 15 Karnal Haryana mein rehta hoon' } }); fireEvent.click(screen.getByText('Bhejein'));
-    await screen.findByText(/Ramesh Kumar.*Sector 15 Karnal/, {}, { timeout: 4000 });
+    await screen.findByText(/saalana family income kitni hai/, {}, { timeout: 4000 });
+    fireEvent.change(screen.getByLabelText('Type your message'), { target: { value: '2 lakh' } });
+    fireEvent.click(screen.getByText('Bhejein'));
+    const review = await screen.findByTestId('form-review');
+    expect(review.textContent).toMatch(/Ramesh Kumar.*Sector 15 Karnal/);
   });
   it('auto-listen restarts the mic after the assistant has finished speaking', async () => {
     render(<App />); fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); act(() => sessions[0].say('Meri PM Kisan ki payment kab aayegi'));
@@ -68,7 +78,7 @@ describe('microphone', () => {
 
 describe('microphone consent', () => {
   it('asks before first use, explains external processing, and starts only after Allow', async () => {
-    sessionStorage.clear(); render(<App />); fireEvent.click(screen.getByRole('checkbox'));
+    sessionStorage.clear(); render(<App />); fireEvent.click(screen.getByRole('checkbox', { name: /Jawab ke baad mic/ }));
     fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); expect(live().length).toBe(0);
     expect(screen.getByRole('dialog').textContent).toMatch(/browser banane wali company/); expect(status()).toBe('Ready');
     fireEvent.click(screen.getByText('Allow microphone')); expect(live().length).toBe(1); expect(status()).toBe('Listening'); expect(screen.queryByRole('dialog')).toBeNull();

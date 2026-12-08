@@ -16,16 +16,9 @@ export const DICT = {
   when: 'when|kab aayegi|kab ayega|kab aayega|kab milega|kab milegi|kab aaega|kab tak|kab|कब आएगी|कब आयेगी|कब आएगा|कब आयेगा|कब मिलेगा|कब मिलेगी|कब तक|कब|how long|kitne din|कितने दिन',
   apply: 'apply|banwana|banwani|banwa|banvana|banvani|banwane|banvane|banana|banani|banane|बनवाना|बनवानी|बनवाने|बनवा|बनाना|बनानी|aavedan|avedan|आवेदन|bharna|भरना',
   complaint: 'complaint|complain|shikayat|shikayt|shikaayat|शिकायत|samasya|समस्या|problem|dikkat|दिक्कत|issue|report|रिपोर्ट',
-  streetlight: 'streetlight|street light|strit lait|stritlait|streetlite|स्ट्रीटलाइट|स्ट्रीट लाइट|बत्ती|batti|bijli ka khamba|बिजली का खंबा|light|lait|लाइट|लाईट|roshni|रोशनी',
-  water: 'water|pani|paani|पानी|jal|जल|nal|नल',
-  road: 'road|sadak|सड़क|सडक|gaddha|gaddhe|गड्ढा|गड्ढे|गड्डे|pothole|rasta|रास्ता',
-  garbage: 'garbage|kooda|kuda|kachra|कचरा|कूड़ा|कूडा|safai|सफाई|gandagi|गंदगी|waste|trash',
-  drain: 'drain|naali|nali|नाली|nala|नाला|gutter|sewer|sewage',
   broken: 'broken|kharab|kharaab|खराब|band|बंद|toot|tuta|tooti|टूट|टूटा|टूटी|not working|nahi chal|नहीं चल',
   scheme: 'scheme|schemes|yojana|yojna|yojanayein|योजना|योजनाएं|योजनाओं|labh|लाभ|subsidy',
-  ayushman: 'ayushman|aayushman|आयुष्मान|ayushman bharat',
   awas: 'awas|aawas|आवास|ghar|घर|house|makan|मकान',
-  ujjwala: 'ujjwala|ujjwal|उज्ज्वला|उज्जवला',
   sukanya: 'sukanya|सुकन्या',
   senior: 'senior|buzurg|बुजुर्ग|budhe|बूढ़े|elderly',
   woman: 'woman|women|mahila|महिला|beti|बेटी|girl|ladki|लड़की',
@@ -90,11 +83,11 @@ export const tokens = (n) => new Set(n.split(' ').filter(Boolean));
 
 const STRENGTH = {
   status: ['status', 'when', 'check', 'payment', 'pm', 'kisan', 'pension', 'application', 'certificate'],
-  complaint: ['complaint', 'streetlight', 'road', 'garbage', 'drain', 'broken', 'water'],
+  complaint: ['complaint', 'broken'],
   apply: ['apply', 'certificate', 'income', 'residence', 'application'],
-  register: ['register', 'pm', 'kisan', 'pension', 'scheme', 'ayushman', 'awas', 'ujjwala', 'sukanya'],
+  register: ['register', 'pm', 'kisan', 'pension', 'scheme', 'awas', 'sukanya'],
   discover: ['discover', 'scheme', 'senior', 'woman'],
-  schemes: ['scheme', 'pension', 'kisan', 'ayushman', 'awas', 'ujjwala', 'sukanya', 'pm'],
+  schemes: ['scheme', 'pension', 'kisan', 'awas', 'sukanya', 'pm'],
 };
 // Returns { intent, strength } where strength = number of distinct supporting words (>=2 means a confident request).
 export function detectIntent(n) {
@@ -102,10 +95,10 @@ export function detectIntent(n) {
   let intent = null;
   if (h('status') || h('when') || (h('payment') && !h('apply')) || ((h('pension') || h('kisan') || h('pm')) && h('no') && !h('apply')) || (h('check') && (h('payment') || h('application') || h('kisan') || h('pension') || h('pm')))) intent = 'status';
   else if (h('discover')) intent = 'discover';
-  else if ((h('register') || h('apply')) && !h('certificate') && (h('kisan') || h('pension') || h('ayushman') || h('awas') || h('ujjwala') || h('sukanya'))) intent = 'register';
-  else if (h('complaint') || h('streetlight') || h('road') || h('garbage') || h('drain') || (h('broken') && !h('apply')) || (h('water') && (h('no') || h('broken')))) intent = 'complaint';
+  else if ((h('register') || h('apply')) && !h('certificate') && (h('kisan') || h('pension') || h('awas') || h('sukanya'))) intent = 'register';
+  else if (h('complaint') || (h('broken') && !h('apply')) || (h('water') && (h('no') || h('broken')))) intent = 'complaint';
   else if (h('apply') || h('certificate')) intent = 'apply';
-  else if (h('scheme') || h('pension') || h('kisan') || h('ayushman') || h('awas') || h('ujjwala') || h('sukanya')) intent = 'schemes';
+  else if (h('scheme') || h('pension') || h('kisan') || h('awas') || h('sukanya')) intent = 'schemes';
   if (!intent) return null;
   return { intent, strength: STRENGTH[intent].filter(h).length };
 }
@@ -127,14 +120,14 @@ export function parseYesNo(n) {
 export function matchScheme(n) {
   const t = tokens(n);
   if (t.has('kisan')) return 'pmkisan';
-  return ['ayushman', 'pension', 'awas', 'ujjwala', 'sukanya'].find((k) => t.has(k)) || null;
+  return ['pension', 'awas', 'sukanya'].find((k) => t.has(k)) || null;
 }
 export function pickGroup(n) {
   const t = tokens(n);
-  return t.has('kisan') ? 'farmer' : t.has('senior') || t.has('pension') ? 'senior' : t.has('woman') || t.has('ujjwala') || t.has('sukanya') ? 'woman' : t.has('awas') ? 'house' : null;
+  return t.has('kisan') ? 'farmer' : t.has('senior') || t.has('pension') ? 'senior' : t.has('woman') || t.has('sukanya') ? 'woman' : t.has('awas') ? 'house' : null;
 }
 export const pickService = (n) => (tokens(n).has('income') ? 'INC' : tokens(n).has('residence') ? 'RES' : null);
-export const pickCategory = (n) => ['streetlight', 'water', 'road', 'garbage', 'drain'].find((k) => tokens(n).has(k)) || null;
+export const pickCategory = () => null;
 
 // ---- Reference numbers: "PM12345", "P M one two three four five", "पी एम एक दो तीन चार पांच", "double one" ----
 const mk = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [prep(k), v]));
@@ -144,7 +137,13 @@ const REPEAT = mk({ double: 2, dabal: 2, डबल: 2, दबल: 2, triple: 3, 
 const FILLER = new Set(['mera', 'meri', 'mere', 'number', 'nambar', 'नंबर', 'मेरा', 'मेरी', 'है', 'हैं', 'hai', 'hain', 'reference', 'ref', 'रेफरेंस', 'application', 'ka', 'ki', 'my', 'is', 'the', 'its', 'it', 'sahi', 'haan', 'yes', 'no', 'please', 'ji', 'का', 'की', 'एप्लिकेशन'].map(prep));
 export function extractRef(alts, strict = false) {
   for (const raw of alts) {
-    const toks = prep(raw).split(' ').filter((w) => w && !FILLER.has(w));
+    const words = prep(raw).split(' ');
+    const thousand = words.findIndex((w) => ['thousand','hazaar','hazar','हजार','हज़ार'].includes(w));
+    if (!strict && thousand > 0 && Object.hasOwn(DIGITS, words[thousand - 1])) {
+      const remainder = words.slice(thousand + 1).find((word, i) => i < 2 && Object.hasOwn(DIGITS, word));
+      return String(DIGITS[words[thousand - 1]] * 1000 + (DIGITS[remainder] || 0));
+    }
+    const toks = words.filter((w) => w && !FILLER.has(w));
     let out = '', rep = 1;
     for (const w of toks) {
       if (w in REPEAT) { rep = REPEAT[w]; continue; }
@@ -169,8 +168,8 @@ const onlyYesNo = (raw) => { const t = norm(raw).split(' '); return t.every((x) 
 const strip = (raw, set) => clean(raw).split(' ').filter((w) => w && !set.has(w)).join(' ');
 export function parseName(raw) {
   if (onlyYesNo(raw)) return null;
-  const s = strip(raw, NAME_FILL);
-  return s.length >= 2 && !/\d/.test(s) ? titleCase(s) : null;
+  const s = raw.trim().replace(/[,.।!?]+$/u, '').split(/\s+/).filter((word) => !NAME_FILL.has(clean(word))).join(' ');
+  return s.length >= 2 && /\p{L}/u.test(s) && !/\p{Nd}/u.test(s) ? s : null;
 }
 export function parsePlace(raw, n = norm(raw), allowNone = false) {
   if (allowNone && (tokens(n).has('none') || tokens(n).has('no'))) return 'Koi landmark nahi';
@@ -179,14 +178,17 @@ export function parsePlace(raw, n = norm(raw), allowNone = false) {
   return s.length >= 2 ? titleCase(s) : null;
 }
 const mkRaw = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [clean(k), v]));   // number words keep exact spelling (teen=3 vs tees=30 vs teis=23)
-const WORDNUM = mkRaw({ ek: 1, one: 1, एक: 1, do: 2, two: 2, दो: 2, teen: 3, three: 3, तीन: 3, char: 4, four: 4, चार: 4, panch: 5, paanch: 5, five: 5, पांच: 5, chhe: 6, six: 6, छह: 6, saat: 7, seven: 7, सात: 7, aath: 8, eight: 8, आठ: 8, nau: 9, nine: 9, नौ: 9, das: 10, ten: 10, दस: 10, bees: 20, बीस: 20, tees: 30, तीस: 30, ikkis: 21, baais: 22, teis: 23, chaubis: 24, pachchis: 25, chhabbis: 26, sattais: 27, atthais: 28, pachis: 25, pachees: 25, chhabis: 26, unatis: 29, chalis: 40, चालीस: 40, pachas: 50, पचास: 50, saath: 60, साठ: 60, sattar: 70, सत्तर: 70, assi: 80, अस्सी: 80, nabbe: 90, नब्बे: 90, dedh: 1.5, डेढ: 1.5, dhai: 2.5, ढाई: 2.5 });
+const WORDNUM = mkRaw({ ek: 1, one: 1, एक: 1, do: 2, two: 2, दो: 2, teen: 3, three: 3, तीन: 3, char: 4, four: 4, चार: 4, panch: 5, paanch: 5, five: 5, पांच: 5, chhe: 6, six: 6, छह: 6, saat: 7, seven: 7, सात: 7, aath: 8, eight: 8, आठ: 8, nau: 9, nine: 9, नौ: 9, das: 10, ten: 10, दस: 10, bees: 20, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, बीस: 20, tees: 30, तीस: 30, ikkis: 21, इक्कीस: 21, baais: 22, बाईस: 22, teis: 23, तेईस: 23, chaubis: 24, चौबीस: 24, pachchis: 25, पच्चीस: 25, chhabbis: 26, sattais: 27, atthais: 28, pachis: 25, pachees: 25, chhabis: 26, unatis: 29, chalis: 40, चालीस: 40, pachas: 50, पचास: 50, saath: 60, साठ: 60, sattar: 70, सत्तर: 70, assi: 80, अस्सी: 80, nabbe: 90, नब्बे: 90, dedh: 1.5, डेढ: 1.5, dhai: 2.5, ढाई: 2.5 });
 const LAKH = new Set(['lakh', 'lac', 'lak', 'laakh', 'लाख'].map(clean)), THOU = new Set(['hazaar', 'hazar', 'hajar', 'thousand', 'हजार', 'k'].map(clean));
 export function parseIncome(raw) {
   const w = clean(raw.replace(/(\d),(?=\d)/g, '$1').replace(/[₹]|rs\.?|rupees?|rupaye|रुपये/gi, ' ')).split(' ').filter(Boolean);
   const i = w.findIndex((x) => /^\d+(\.\d+)?$/.test(x) || x in WORDNUM);
   if (i < 0) return null;
   let v = /^\d/.test(w[i]) ? parseFloat(w[i]) : WORDNUM[w[i]];
-  const u = w[i + 1] || '';
+  const next = WORDNUM[w[i + 1]];
+  const hasUnits = v >= 20 && v <= 90 && v % 10 === 0 && next >= 1 && next <= 9;
+  if (hasUnits) v += next;
+  const u = w[i + (hasUnits ? 2 : 1)] || '';
   if (LAKH.has(u)) v *= 100000; else if (THOU.has(u)) v *= 1000;
   return v > 0 ? Math.round(v) : null;
 }

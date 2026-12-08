@@ -23,7 +23,7 @@ describe('other intents and accents', () => {
     expect(intent('मेरे आवेदन का स्टेटस क्या है')).toBe('status');
   });
   it('complaints', () => {
-    for (const s of ['Hamare area mein streetlight kharab hai', 'हमारे इलाके में स्ट्रीटलाइट खराब है', 'street light band hai', 'gali mein kachra pada hai shikayat karni hai', 'paani nahi aa raha']) expect(intent(s)).toBe('complaint');
+    for (const s of ['police complaint', 'चोरी की शिकायत', 'shikayat darj karo']) expect(intent(s)).toBe('complaint');
   });
   it('regional pronunciations', () => {
     expect(norm('painsan')).toBe('pension');

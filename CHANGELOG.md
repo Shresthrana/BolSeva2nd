@@ -1,4 +1,15 @@
 # Changelog
+
+- Added confirmed cleanup of applications created today from Demo Admin Mode and improved direct voice lookup for supported scheme and job names in Hindi and English.
+
+## Service simplification and demo application management
+
+- Restricted the catalogue to four documents, five recruitment categories, four schemes and four complaint categories.
+- Extended one-shot extraction for income certificates, preferred job posts and complaint details. Added category clarification and editable reviews.
+- Unified application records, sequential numbers, timestamps, remarks and status history in browser-local storage.
+- Added synchronized status editing, search and filters in the Demo Administration Dashboard, and confirmed voice editing in Demo Admin Mode.
+- Added spoken numeric lookup and revised setup documentation and regression coverage.
+
 ## 2.0 (lean core of the advanced upgrade)
 - Added schema-driven voice-to-form engine (`src/forms.js`): multi-field extraction from one sentence, missing-field detection, validation, voice corrections ("naam change karo", "income 3 lakh nahi, 4 lakh hai"), undo, cancel, review + explicit confirmation.
 - Added Aadhaar address update, PAN correction, UPSC Civil Services preparation (with preliminary eligibility screening) and multi-field Income Certificate.
