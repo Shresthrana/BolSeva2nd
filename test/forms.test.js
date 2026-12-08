@@ -16,19 +16,13 @@ describe('routing', () => {
   it('plain income certificate request opens the schema-driven income form', () => expect(route('Mujhe income certificate banwana hai')).toBe('income_certificate'));
 });
 describe('Aadhaar address update (assistance only)', () => {
-  it('asks official-vs-prepare, collects only missing info, requires confirmation, creates BOL-DOC id', () => {
-    const c = chat(); expect(c.say('Mujhe Aadhaar card mein address change karwana hai')).toMatch(/official procedure/);
-    expect(c.msgs[0].actions.map((a) => a.cmd)).toEqual(['prepare', 'official']);
-    expect(c.say('Application prepare karo')).toMatch(/ek saath bol sakte hain: Naam, Naya pata/);
+  it('collects only missing info, requires confirmation, creates BOL-DOC id', () => {
+    const c = chat(); expect(c.say('Mujhe Aadhaar card mein address change karwana hai')).toMatch(/ek saath bol sakte hain: Naam, Naya pata/);
     expect(c.say('Mera naam Rahul Sharma hai aur naya address Sector 15, Gurgaon, Haryana hai')).toMatch(/Is this|sahi hai/i);
     expect(c.msgs[0].card.rows.map((r) => r.value)).toEqual(['Rahul Sharma', 'Sector 15, Gurgaon, Haryana']);
     expect(listRequests().length).toBe(0);                       // nothing is created before explicit confirmation
     expect(c.say({ cmd: 'confirm' })).toMatch(/BOL-DOC-1001/); expect(c.say('x')).not.toMatch(/BOL-DOC-1002/);
     expect(listRequests()[0].note).toMatch(/not an official/);
-  });
-  it('official procedure option gives the UIDAI link and creates nothing', () => {
-    const c = chat(); c.say('Aadhaar mein address change karwana hai'); c.say({ cmd: 'official' });
-    expect(c.msgs[0].actions[0].value).toBe(PORTALS.uidai); expect(listRequests().length).toBe(0);
   });
 });
 describe('income certificate by voice', () => {
@@ -100,13 +94,20 @@ describe('UPSC application preparation', () => {
     expect(c.msgs[0].card.rows.map((row) => row.value)).toEqual(['श्रेष्ठ', 23, 'B.Tech Computer Science', 'Karnataka', '']);
   });
   it('extracts name/age/qualification/state, screens eligibility, creates BOL-JOB id', () => {
-    const c = chat(); expect(c.say('Mujhe UPSC ki government jobs ke baare mein batao')).toMatch(/SAMPLE information/); expect(c.msgs[0].actions[0].cmd).toBe('prepare');
-    c.say({ cmd: 'prepare', value: 'upsc_cse' });
+    const c = chat(); expect(c.say('Mujhe UPSC ki government jobs ke baare mein batao')).toMatch(/SAMPLE information/);
+    c.say(c.msgs[0].actions.find((action) => action.label === 'आवेदन'));
     c.say('Mera naam Rahul Sharma hai, age 23 hai, qualification B.Tech Computer Science hai, Haryana se hoon aur IAS ke liye apply karna chahta hoon');
-    const card = c.msgs[0].card; expect(card.rows.map((r) => r.value)).toEqual(['Rahul Sharma', 23, 'B.Tech Computer Science', 'Haryana', '']); expect(card.note).toMatch(/look consistent/);
+    const card = c.msgs[0].card; expect(card.rows.map((r) => r.value)).toEqual(['Rahul Sharma', 23, 'B.Tech Computer Science', 'Haryana', '']); expect(card.note).toMatch(/demo criteria se milti hain/);
     expect(c.say({ cmd: 'confirm' })).toMatch(/BOL-JOB-1001/); expect(c.say('x')).not.toMatch(/submitted/i);
   });
-  it('flags an age outside the usual range', () => { const c = chat(); c.say('UPSC ke liye apply karna hai Mera naam Ravi Kumar hai age 40 hai B.Tech hai Bihar se hoon'); expect(c.msgs[0].card.note).toMatch(/may not meet/); });
+  it('shows and speaks each mismatch when reviewing an application', () => {
+    const c = chat('hi');
+    c.say('यूपीएससी के लिए आवेदन करना है मेरा नाम रवि कुमार है मेरी उम्र 50 साल है मेरी योग्यता 12th pass है राज्य बिहार');
+    const { card, speak } = c.msgs[0];
+    expect(card.note).toMatch(/उम्र \(50 साल\).*21–32 साल/);
+    expect(card.note).toMatch(/योग्यता \(12th pass\).*स्नातक/);
+    expect(speak).toContain(card.note);
+  });
 });
 describe('privacy', () => {
   it('refuses Aadhaar/PAN/OTP digits and never stores them', () => {

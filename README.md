@@ -49,7 +49,9 @@ Recruitment posts and eligibility summaries are examples. Follow the link for th
 4. Ask “Application number 1001 ka status kya hai?” You can also say “ek hazaar ek” or “one zero zero one”. The assistant reads the latest status.
 5. With Demo Admin Mode enabled, say “Application 1001 ko accept kar do” and confirm the proposed change.
 
-To start a fresh demo, use **Demo Data → Clear today's applications** in Demo Admin Mode and confirm. Sample records, earlier applications and the application number sequence are retained. Say a supported scheme or job name, such as “ओल्ड एज पेंशन”, “यू पी एस सी” or “एस बी आई बैंक”, to open its information directly.
+To empty the demo database, choose **Demo Data → Clear All Data** and confirm. This removes sample records, applications, complaints and status history. The empty state persists after reload, and new applications continue the existing number sequence. **Clear today's applications** in Demo Admin Mode remains available for a narrower cleanup.
+
+Say a supported scheme or job name, such as “ओल्ड एज पेंशन”, “यू पी एस सी” or “एस बी आई बैंक”, to open its information directly.
 
 ## Persistence and limits
 

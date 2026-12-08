@@ -8,6 +8,7 @@ const box = () => screen.getByLabelText('Type your message');
 const send = (t) => { fireEvent.change(box(), { target: { value: t } }); fireEvent.click(screen.getByText('Bhejein')); };
 const convo = () => screen.getByTestId('conversation');
 const see = (re) => screen.findByText(re, {}, { timeout: 4000 });
+const showFeatures = () => fireEvent.click(screen.getByRole('button', { name: 'Show features' }));
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
@@ -18,10 +19,26 @@ describe('homepage', () => {
     expect(screen.getByLabelText('Bolkar Shuru Karein')).toBeTruthy();
     for (const n of ['Hindi', 'English', 'Auto']) expect(screen.getByText(n)).toBeTruthy();
     for (const n of ['Sarkari Yojanayein', 'Application Status', 'Service ke liye Apply', 'Shikayat Darj Karein']) expect(screen.getByText(n)).toBeTruthy();
-    expect(screen.getByText(/Aise boliye/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show features' }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByText(/voice support nahi hai/)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Ready');
     expect(screen.getByText(/Government Schemes · PM12345/)).toBeTruthy(); // seeded demo records
+  });
+  it('toggles Browse and the example prompts together and preserves the search', () => {
+    render(<App />);
+    expect(screen.queryByRole('heading', { name: /Sab sevayein/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Example commands' })).toBeNull();
+    showFeatures();
+    const search = screen.getByRole('textbox', { name: /Search services/ });
+    fireEvent.change(search, { target: { value: 'aadhaar' } });
+    expect(screen.getByRole('region', { name: 'Example commands' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide features' }));
+    expect(screen.queryByRole('textbox', { name: /Search services/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Example commands' })).toBeNull();
+    expect(screen.getByLabelText('Bolkar Shuru Karein')).toBeTruthy();
+    expect(box()).toBeTruthy();
+    showFeatures();
+    expect(screen.getByRole('textbox', { name: /Search services/ }).value).toBe('aadhaar');
   });
 });
 
@@ -70,6 +87,7 @@ describe('text input drives the same engine', () => {
   });
   it('example chips and the Reset conversation button', async () => {
     render(<App />);
+    showFeatures();
     fireEvent.click(screen.getByText(/Can you hear me\?/)); await see(/I can hear you|Yes, I can hear you|mujhe aapki awaaz/i);
     fireEvent.click(screen.getByText('Nayi baatcheet')); expect(screen.queryByText(/mujhe aapki awaaz/i)).toBeNull();
     expect(screen.getByText(/Namaste! Main BolSeva hoon\. Mic dabakar/)).toBeTruthy();
@@ -79,12 +97,14 @@ describe('text input drives the same engine', () => {
 describe('sections, search and dashboard', () => {
   it('universal search finds services and opens the document menu', async () => {
     render(<App />);
+    showFeatures();
     fireEvent.change(screen.getByLabelText(/Search services, documents, jobs and schemes/), { target: { value: 'aadhaar' } });
     fireEvent.click(within(screen.getByTestId('search-results')).getByText('Aadhaar card')); await see(/Aadhaar card: aap kya karna chahte hain/);
-    expect(screen.getAllByText('Update address').length).toBeGreaterThan(0);
+    expect(within(convo()).getByRole('button', { name: 'Update', exact: true })).toBeTruthy();
   });
   it('section tabs list jobs, services, schemes, complaints and emergency numbers', async () => {
     render(<App />);
+    showFeatures();
     fireEvent.click(screen.getByRole('tab', { name: 'Government Jobs' })); fireEvent.click(screen.getByText('Railway Recruitment')); await see(/SAMPLE information, not a live notification/);
     fireEvent.click(screen.getByRole('tab', { name: 'Complaint Registration' })); expect(screen.getByText('Harassment')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Emergency' })); expect(screen.getByTestId('emergency-card').textContent).toMatch(/112/);

@@ -83,7 +83,11 @@ export function statusLine(rec, l) {
 }
 function lookup(s, l) {
   const rec = findRecord(s.data.ref);
-  if (!rec) return { state: { ...s, stage: 'ask', idx: 0, pending: null }, msgs: [msg(t('notFound', l))] };
+  if (!rec) {
+    const ref = s.data.ref;
+    const text = btn(l, `Application number ${ref} ka koi record nahi mila.`, `No record was found for application number ${ref}.`, `एप्लिकेशन नंबर ${ref} का कोई रिकॉर्ड नहीं मिला।`);
+    return { state: { ...s, stage: 'ask', idx: 0, pending: null }, msgs: [msg(text)] };
+  }
   return { state: fresh(), msgs: [msg(statusLine(rec, l), { card: { type: 'record', rec } })] };
 }
 function confirmMsg(s, value, l) {
@@ -166,9 +170,8 @@ function core(s, inp, l) {
 }
 function applicationTurn(s, inp, l) {
   const text = inp.text || '', n = norm(text), raw = text.toLowerCase();
-  const ref = extractRef(inp.alts || [text]);
   const summary = (r) => lookup({ ...fresh(), data: { ref: r.applicationNumber } }, l);
-  if (inp.cmd === 'check_application') { const record = findRequest(inp.value); return record ? summary(record) : null; }
+  if (inp.cmd === 'check_application') return lookup({ ...fresh(), data: { ref: inp.value } }, l);
   if (s.statusChange) {
     if (inp.admin && (inp.cmd === 'confirm_demo_status' || parseYesNo(n) === 'yes')) {
       const record = setStatus(s.statusChange.ref, s.statusChange.status);
@@ -180,8 +183,11 @@ function applicationTurn(s, inp, l) {
   const statusWords = { additional: /additional information|अतिरिक्त जानकारी/, rejected: /reject|अस्वीकार/, submitted: /submitted|सबमिट/, review: /under review|review|समीक्षा/, approved: /accept|approve|स्वीकार|मंजूर|मंज़ूर/, completed: /complete|पूरा/, cancelled: /cancel|रद्द/ };
   const status = Object.keys(statusWords).find((key) => statusWords[key].test(raw));
   const changing = /kar do|kar dein|कर दो|कर दें|set\b|mark\b|change.*status|update.*status/.test(raw);
-  const tracking = tokens(n).has('status') || detectIntent(n)?.intent === 'status' && /payment|पेमेंट|kisan|pension|पेंशन/.test(n) || (!!status && /application|complaint|आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत/.test(raw));
+  const explicitStatus = tokens(norm(text.replace(/\bkya\s+hua\b|क्या\s+हुआ/giu, ' '))).has('status');
+  const referenceCue = /\b(?:application|complaint|reference|case|ticket)\s+(?:number|no\.?|id|nambar)\b|(?:आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत|केस|रेफ़रेंस|रेफरेंस)\s+(?:नंबर|नम्बर|संख्या|आईडी)/i.test(raw);
+  const tracking = explicitStatus || (referenceCue && tokens(n).has('status')) || detectIntent(n)?.intent === 'status' && /payment|पेमेंट|kisan|pension|पेंशन/.test(n) || (!!status && /application|complaint|आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत/.test(raw));
   if (!tracking && !(status && changing)) return null;
+  const ref = extractRef(inp.alts || [text]);
   if (s.flow === 'status' && !status && !ref && !changing) return null;
   Forms.saveDraft(s.form);
   if (status && changing) {
@@ -198,6 +204,19 @@ function applicationTurn(s, inp, l) {
   return { ...request, expects: true };
 }
 
+function applicationFromContext(last, n, raw, explicitService) {
+  const words = tokens(n);
+  if (words.has('no') || words.has('certificate')) return null;
+  // The primary application action in the latest reply identifies the displayed service.
+  const choices = (last || []).flatMap((message) => message.actions || [])
+    .filter((action) => action.cmd === 'prepare' && action.kind === 'ok');
+  if (choices.length !== 1) return null;
+  const target = choices[0].value;
+  if (!explicitService && /^(?:upsc_cse$|job_)/.test(target) && (words.has('apply') || Forms.isJobRegistration(raw))) return target;
+  if ((!explicitService || explicitService === 'scheme:menu') && target?.startsWith('scheme_') && words.has('apply') && !words.has('register')) return target;
+  return null;
+}
+
 export function handle(s, inp, l = 'hl') {
   const tracking = applicationTurn(s, inp, l);
   if (tracking) return { ...tracking, state: { ...tracking.state, meta: { last: tracking.msgs, unk: 0 } }, expects: tracking.expects ?? !!tracking.state.flow };
@@ -205,10 +224,13 @@ export function handle(s, inp, l = 'hl') {
   if (inp.cmd === 'track') inp = { ...inp, cmd: 'start', kind: 'status', text: '' };
   let form = s.form || null, f = null;
   const n = inp.text ? norm(inp.text) : '';
-  const service = !inp.cmd && n ? Forms.route(inp.text) : null;
+  const explicitService = !inp.cmd && n ? Forms.route(inp.text) : null;
+  const contextualApplication = !form && !s.flow && !inp.cmd && n
+    ? applicationFromContext(meta.last, n, inp.text, explicitService) : null;
+  const service = contextualApplication || explicitService;
   const namedLookup = service && Forms.isNamedLookup(inp.text, service);
   if (inp.cmd === 'start' && ['complaint', 'schemes', 'discover'].includes(inp.kind)) { Forms.saveDraft(form); f = Forms.begin(({ complaint: 'complaint:menu', schemes: 'scheme:menu', discover: 'scheme_screen' })[inp.kind], '', l); }
-  else if (inp.cmd === 'resume_request') { const rec = findRequest(inp.value); if (form) Forms.saveDraft(form); f = rec ? Forms.resume(rec, l) : null; }
+  else if (inp.cmd === 'resume_request' || inp.cmd === 'update_request') { const rec = findRequest(inp.value); if (form) Forms.saveDraft(form); f = rec ? Forms.resume(rec, l, inp.cmd === 'update_request') : null; }
   else if (inp.cmd === 'prepare' && inp.value) { Forms.saveDraft(form); f = Forms.begin(inp.value, '', l); }
   else if (inp.cmd === 'start') { Forms.saveDraft(form); form = null; if (inp.kind === 'apply') f = Forms.begin('svc:menu', '', l); }
   else if (form && !inp.cmd && Forms.isEditTurn(form, inp.text || '')) f = Forms.step(form, inp, l);
@@ -217,7 +239,7 @@ export function handle(s, inp, l = 'hl') {
     if (tk.has('repeat') && n.split(' ').length <= 5) return { state: s, msgs: meta.last.length ? meta.last : [msg(t('repeatNone', l))], expects: true };
     if (sm && sm !== 'bye' && !sw) { const rp = Forms.reprompt(form, l); return { state: { ...s, meta: { last: rp.msgs, unk: 0 } }, msgs: [msg(t(sm, l)), ...rp.msgs], expects: true }; }
     if (sw && sw !== form.id && (namedLookup || !(info && form.stage === 'collect'))) { Forms.saveDraft(form); f = Forms.begin(sw, inp.text, l); }
-    else if (!sw && it && it.intent !== 'apply' && it.strength >= 2) { Forms.saveDraft(form); form = null; }
+    else if (!sw && it && it.intent !== 'apply' && it.intent !== 'status' && it.strength >= 2) { Forms.saveDraft(form); form = null; }
     else f = Forms.step(form, inp, l);
   } else if (form) f = Forms.step(form, inp, l);
   else if (!inp.cmd && (s.stage !== 'confirm' || namedLookup)) { if (service) f = Forms.begin(service, inp.text, l); else if (detectIntent(n)?.intent === 'complaint') f = Forms.begin('complaint:menu', '', l); else if (detectIntent(n)?.intent === 'apply') f = Forms.begin('svc:menu', '', l); }

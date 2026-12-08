@@ -18,16 +18,27 @@ export const JOBS = [
 ];
 export function searchJobs({ qualLevel, age, text = '' }) {
   const t = text.toLowerCase();
-  return JOBS.filter((j) => (qualLevel == null || qualLevel >= j.minQual) && (age == null || (age >= j.minAge && age <= j.maxAge)))
+  return JOBS.filter((job) => {
+    const match = jobEligibility(job, { qualLevel, age });
+    return match.age && match.qualification === true;
+  })
     .map((j) => ({ j, score: (t && (j.title + j.cat + j.org).toLowerCase().includes(t) ? 2 : 0) + j.minQual })).sort((a, b) => b.score - a.score).map((x) => x.j);
 }
-export function jobNote(job, f) {
-  const lvl = f.qualLevel || qualLevelOf(f.qualification), ok = f.age >= job.minAge && f.age <= job.maxAge && lvl >= job.minQual;
-  const need = ['', '10th pass', '12th pass', 'graduate', 'post-graduate'][job.minQual];
-  return ok ? `Preliminary check: age and qualification look consistent with the usual general-category criteria (${need}, age ${job.minAge}–${job.maxAge}). Relaxations and the current notification are not checked — verify on the official website.`
-    : `Preliminary check: you may not meet the usual general-category criteria (${need}, age ${job.minAge}–${job.maxAge}). Relaxations may apply — verify on the official website.`;
+export function jobEligibility(job, { age, qualLevel }) {
+  return {
+    age: age >= job.minAge && age <= job.maxAge,
+    qualification: qualLevel == null ? null : qualLevel >= job.minQual,
+  };
 }
-export function qualLevelOf(q = '') { const x = q.toLowerCase(); return /post|mba|m\.?tech|m\.?sc|\bm\.?a\b/.test(x) ? 4 : /b\.?tech|b\.?sc|b\.?a\b|b\.?com|graduat|\bbe\b/.test(x) ? 3 : /12/.test(x) ? 2 : /10/.test(x) ? 1 : 0; }
+export function qualLevelOf(qualification = '') {
+  const x = qualification.toLowerCase();
+  if (/post[ -]?graduat|mba|m\.?\s?tech|m\.?\s?sc|\bm\.?\s?a\b|स्नातकोत्तर/.test(x)) return 4;
+  if (/b\.?\s?tech|b\.?\s?sc|\bb\.?\s?a\b|b\.?\s?com|\bgraduat|\bb\.?\s?e\b|बी\.?\s?टेक|स्नातक/.test(x)) return 3;
+  if (/(?:^|\D)12(?:th)?(?:\D|$)|बारहवीं|twelfth/.test(x)) return 2;
+  if (/(?:^|\D)10(?:th)?(?:\D|$)|दसवीं|tenth/.test(x)) return 1;
+  if (/\b(?:[1-9](?:st|nd|rd|th)|eighth|primary school)\b|आठवीं|नौवीं|आठवी|नौवी/.test(x)) return 0;
+  return null;
+}
 
 
 export const SCHEME_GUIDANCE = {
@@ -44,4 +55,4 @@ export const RULES = {
   awas: () => ({ ok: null, why: 'housing and household eligibility are verified through the village and scheme authority' }),
   sukanya: () => ({ ok: null, why: 'ask a post office or authorised bank if the girl is below 10 and the guardian has the required evidence' }),
 };
-export const OCC = { farmer: ['kisan', 'farmer', 'kheti', 'खेती', 'किसान'], student: ['student', 'vidyarthi', 'छात्र', 'विद्यार्थी', 'padhai'], artisan: ['karigar', 'artisan', 'कारीगर', 'carpenter', 'darzi', 'kumhar'], worker: ['mazdoor', 'majdoor', 'labour', 'labourer', 'worker', 'मजदूर', 'daily wage'], disabled: ['divyang', 'viklang', 'disabled', 'दिव्यांग', 'विकलांग'], business: ['dukandar', 'shopkeeper', 'vyapari', 'दुकानदार', 'business'] };
+export const OCC = { farmer: ['kisan', 'farmer', 'kheti', 'खेती', 'किसान'], student: ['student', 'vidyarthi', 'छात्र', 'छात्रा', 'विद्यार्थी', 'स्टूडेंट', 'padhai'], artisan: ['karigar', 'artisan', 'कारीगर', 'carpenter', 'darzi', 'kumhar'], worker: ['mazdoor', 'majdoor', 'labour', 'labourer', 'worker', 'मजदूर', 'daily wage'], disabled: ['divyang', 'viklang', 'disabled', 'दिव्यांग', 'विकलांग'], business: ['dukandar', 'shopkeeper', 'vyapari', 'दुकानदार', 'business', 'businessman', 'business man', 'businesswoman', 'entrepreneur', 'बिजनेसमैन', 'बिजनेस मैन', 'बिजनेस', 'व्यापारी', 'व्यापार', 'कारोबारी'] };

@@ -6,6 +6,94 @@ import { SCHEMES } from '../src/data.js';
 import { findRequest, getAllApplications, getApplicationHistory, listRequests, setStatus } from '../src/apps.js';
 
 beforeEach(() => localStorage.clear());
+
+describe('Government Jobs eligibility feedback', () => {
+  it.each([
+    'सरकारी नौकरियों में रजिस्टर करना है',
+    'सरकारी नौकरी में रजिस्टर्ड करना है',
+    'सरकारी नौकरियां देखनी हैं',
+    'सरकारी नौकरियाँ दिखाओ',
+    'सरकारी भर्तियों के बारे में बताओ',
+  ])('asks for the same job search details for %s', (utterance) => {
+    const c = chat('hi');
+    expect(c.say({ text: utterance, via: 'voice' })).toMatch(/योग्यता, उम्र/);
+    expect(c.state.form?.id).toBe('job_search');
+  });
+
+  it.each([
+    ['मेरी योग्यता है बीटेक, मेरा उम्र है 50 साल।', /उम्र \(50 साल\).*17–33 साल/, /आपकी योग्यता/],
+    ['मेरी योग्यता आठवीं है, उम्र 25 है', /आपकी योग्यता.*12वीं पास/, /आपकी उम्र/],
+    ['मेरी योग्यता आठवीं है, उम्र 50 है', /आपकी उम्र.*आपकी योग्यता.*10वीं पास/],
+    ['मेरी योग्यता डिप्लोमा है, उम्र 25 है', /योग्यता \(डिप्लोमा\) की पुष्टि नहीं हो सकी/],
+  ])('explains the reason for a no-match result for %s', (utterance, expected, unexpected) => {
+    const c = chat('hi');
+    c.say('मुझे सरकारी नौकरी चाहिए');
+    const reply = c.say({ text: utterance, via: 'voice' });
+    expect(reply).toMatch(expected);
+    if (unexpected) expect(reply).not.toMatch(unexpected);
+    expect(c.state.form).toBeNull();
+  });
+
+  it('continues to list jobs that match both age and the recognized qualification', () => {
+    const c = chat('en');
+    c.say('government jobs');
+    c.say('qualifiCation B.Tech, age 25');
+    expect(c.msgs[0].actions.map(({ value }) => value)).toContain('job:info:upsc_cse');
+    expect(c.msgs[0].actions.map(({ value }) => value)).not.toContain('job:info:defence');
+  });
+});
+
+describe('scheme eligibility occupation replies', () => {
+  it('ends the screenshot flow with an occupation-based no-match result', () => {
+    const c = chat('hi');
+    c.say({ cmd: 'start', kind: 'discover' });
+    expect(say(c, 'व्यवसाय है किस मेरी उम्र है 25 और मैं मर्द हूं')).toMatch(/आप क्या काम करते हैं/);
+    expect(c.state.form.fields).toMatchObject({ age: 25, gender: 'male' });
+    expect(say(c, 'मैं एक बिजनेसमैन हूं')).toMatch(/डेमो सूची में आपके व्यवसाय के आधार पर कोई योजना नहीं मिली/);
+    expect(c.state.form).toBeNull();
+    expect(c.msgs[0].actions[0].value).toBe('scheme:menu');
+  });
+
+  it.each(['I am a software engineer', 'शिक्षक', 'पेशा सॉफ्टवेयर इंजीनियर मेरी उम्र 25 है'])('ends screening after an unlisted occupation: %s', (answer) => {
+    const c = chat('hi');
+    c.say({ cmd: 'start', kind: 'discover' });
+    expect(say(c, answer)).toMatch(/आपके व्यवसाय के आधार पर कोई योजना नहीं मिली/);
+    expect(c.state.form).toBeNull();
+  });
+
+  it('recognizes business in a one-shot scheme question and still evaluates supported farmer details', () => {
+    const c = chat('hi');
+    expect(say(c, 'मैं एक व्यापारी हूं मेरे लिए कौन सी योजना है')).toMatch(/आपके व्यवसाय के आधार पर कोई योजना नहीं मिली/);
+    const farmer = say(c, 'मैं किसान हूं मेरी उम्र 25 साल है मैं मर्द हूं मेरी जमीन है मेरे लिए कौन सी योजना है');
+    expect(farmer).toMatch(/PM-KISAN: may be eligible/);
+  });
+});
+
+describe('scheme application follow-ups', () => {
+  it.each(['से आवेदन की तैयारी', 'आवेदन की तैयारी करें', 'I want to apply'])('continues housing scheme after a short apply request: %s', (utterance) => {
+    const c = chat('hi');
+    c.say('पीएम आवास योजना');
+    expect(say(c, utterance)).toMatch(/पीएम आवास योजना \(ग्रामीण\) का आवेदन/);
+    expect(c.state.form.id).toBe('scheme_awas');
+  });
+  it('uses the most recently displayed scheme and leaves explicitly named requests in control', () => {
+    const c = chat('hi');
+    c.say('पीएम आवास योजना');
+    c.say('वृद्धावस्था पेंशन');
+    expect(say(c, 'इस योजना में आवेदन करना है')).toMatch(/वृद्धावस्था पेंशन का आवेदन/);
+    expect(c.state.form.id).toBe('scheme_pension');
+    c.say({ cmd: 'cancel' });
+    c.say('पीएम आवास योजना');
+    c.say('मुझे सुकन्या योजना में आवेदन करना है');
+    expect(c.state.form.id).toBe('scheme_sukanya');
+  });
+
+  it('asks the user to choose a scheme if no scheme has been displayed', () => {
+    const c = chat('hi');
+    expect(say(c, 'मुझे सरकारी योजना में आवेदन करना है')).toBe('सरकारी योजना चुनिए।');
+    expect(c.msgs[0].actions.every((action) => action.value.startsWith('scheme:info:'))).toBe(true);
+  });
+});
 const income = 'Mujhe income certificate banwana hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, main Gurgaon Haryana mein rehta hoon, mera district Gurgaon hai aur meri annual family income teen lakh rupaye hai.';
 const upsc = 'Mujhe UPSC Civil Services ke liye apply karna hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, maine B.Tech Computer Science kiya hai, main Haryana se hoon aur IAS officer banna chahta hoon.';
 const incident = 'Mera naam Rahul Sharma hai, main Sector 15 Gurgaon mein rehta hoon. Kal shaam 7 baje market ke paas do logon ne mere upar attack kiya. Unhone mujhe dhamki di aur mere saath maarpeet ki. Mera ek dost bhi wahan maujood tha. Mujhe police complaint register karani hai.';
@@ -28,7 +116,8 @@ describe('restricted catalog', () => {
     const c = chat('hi');
     c.say({ cmd: 'start', kind: 'schemes' });
     expect(say(c, utterance)).toMatch(detail);
-    expect(c.msgs[0].actions.some((action) => action.cmd === 'link')).toBe(true);
+    const create = c.msgs[0].actions.some(({ value }) => value?.startsWith('update:job:')) ? 'आवेदन' : 'Create a new one';
+    expect(c.msgs[0].actions.map(({ label }) => label)).toEqual(['Check status', create, 'Update']);
   });
   it('switches to a named lookup from an open form but keeps Railway Road as an address', () => {
     const c = chat('hi');
@@ -51,10 +140,56 @@ describe('restricted catalog', () => {
     c.say({ cmd: 'prepare', value: 'doc_passport_new' });
     expect(c.state.form).toBeNull();
   });
-  it.each(JOBS)('provides guidance, an official link and prepare/track actions for $title', (job) => {
+  it.each(JOBS)('provides guidance and the three service actions for $title', (job) => {
     const c = chat('en');
     expect(c.say({ cmd: 'prepare', value: 'job:info:' + job.id })).toMatch(/Posts.*[\s\S]*Selection.*[\s\S]*Documents.*[\s\S]*SAMPLE/);
-    expect(c.msgs[0].actions.map((action) => action.cmd)).toEqual(['prepare', 'link', 'track']);
+    expect(c.msgs[0].actions.map(({ label }) => label)).toEqual(['Check status', 'आवेदन', 'Update']);
+  });
+  it.each(['रजिस्टर', 'रजिस्ट्रेशन', 'पंजीकरण'])('starts a named job application with %s', (word) => {
+    const c = chat('hi');
+    c.say(`मुझे एसबीआई बैंक में ${word} करना है`);
+    expect(c.state.form?.id).toBe('job_sbi');
+  });
+});
+
+describe('three-action service menus', () => {
+  const menus = [
+    ...Object.keys(DOCS).map((id) => `doc:menu:${id}`),
+    ...JOBS.map((job) => `job:info:${job.id}`),
+    ...Object.keys(SCHEMES).map((id) => `scheme:info:${id}`),
+    ...POLICE.map((category) => `complaint:${category.id}`),
+  ];
+  const choose = (c, label) => c.say(c.msgs[0].actions.find((action) => action.label === label));
+  it.each(menus)('only offers status, create and update in %s', (id) => {
+    const c = chat('en');
+    c.say({ cmd: 'prepare', value: id });
+    const create = id.startsWith('job:') ? 'आवेदन' : 'Create a new one';
+    expect(c.msgs[0].actions.map(({ label }) => label)).toEqual(['Check status', create, 'Update']);
+    choose(c, create);
+    expect(c.state.form.stage).toBe('collect');
+    expect(c.state.form.asking).toBe('name');
+  });
+
+  it('checks status and updates only the selected saved scheme without issuing a new number', () => {
+    const c = chat('en');
+    const unrelated = createIncome();
+    const menu = () => c.say({ cmd: 'prepare', value: 'scheme:info:awas' });
+    menu();
+    choose(c, 'Create a new one');
+    c.say('My name is Demo Person, age 45, state Haryana, income 2 lakh');
+    c.say({ cmd: 'confirm' });
+    const { id, applicationNumber } = c.msgs[0].card.rec;
+    expect(choose(c, 'Check status')).toContain('has been submitted');
+    menu();
+    choose(c, 'Update');
+    expect(c.msgs[0].actions.map((action) => action.value)).toEqual([id]);
+    c.say(c.msgs[0].actions[0]);
+    choose(c, 'Name');
+    c.say('My name is Updated Person');
+    c.say({ cmd: 'confirm' });
+    expect(findRequest(id)).toMatchObject({ applicantName: 'Updated Person', applicationNumber });
+    expect(findRequest(unrelated.id).applicantName).toBe('Rahul Sharma');
+    expect(listRequests()).toHaveLength(2);
   });
 });
 
@@ -96,7 +231,8 @@ describe('one-shot application engine', () => {
     say(c, 'Attack');
     c.say({ cmd: 'safe' });
     expect(c.state.form.stage).toBe('review');
-    expect(c.state.form.fields).toMatchObject({ name: 'Rahul Sharma', address: 'Sector 15 Gurgaon', complaintCategory: 'Attack', incidentDate: extractDate('kal'), incidentTime: 'shaam 7 baje', incidentLocation: 'market ke paas', persons: 'do logon', witness: 'Mera ek dost bhi wahan maujood tha', incidentDescription: incident });
+    expect(c.state.form.complaintType).toBe('Attack');
+    expect(c.state.form.fields).toEqual({ name: 'Rahul Sharma', incidentDate: extractDate('kal'), incidentLocation: 'market ke paas', incidentDescription: incident });
     c.say({ cmd: 'confirm' });
     expect(c.msgs[0].card.rec).toMatchObject({ category: 'complaints', status: 'submitted' });
   });

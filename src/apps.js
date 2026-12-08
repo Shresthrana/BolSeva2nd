@@ -1,5 +1,9 @@
-const KEY = 'bolseva.applications.v3';
+export const APPLICATION_STORAGE_KEY = 'bolseva.applications.v3';
+const KEY = APPLICATION_STORAGE_KEY;
 const BACKUP_KEY = KEY + '.backup';
+const RECOVERY_KEY = KEY + '.recovery';
+const LEGACY_REQUESTS_KEY = 'bolseva.requests.v1';
+const LEGACY_RECORDS_KEY = 'bolseva.records.v2';
 export const DEMO_STATUSES = { submitted: 'Submitted', review: 'Under Review', additional: 'Additional Information Required', approved: 'Accepted', rejected: 'Rejected', completed: 'Completed', cancelled: 'Cancelled' };
 export const STATUSES = { ...DEMO_STATUSES, draft: 'Draft', awaiting: 'Awaiting information' };
 const statusOf = (status) => ({ processing: 'review', confirmed_local: 'submitted', ready_official: 'submitted' })[status] || (Object.hasOwn(STATUSES, status) ? status : 'submitted');
@@ -20,9 +24,10 @@ function write(db) {
   const serialized = JSON.stringify(db);
   try { localStorage.setItem(KEY, serialized); } catch {
     storageNotice = 'Browser storage is unavailable. Changes will last only for this session.';
-    return;
+    return false;
   }
   try { localStorage.setItem(BACKUP_KEY, serialized); } catch { /* The primary copy was saved. */ }
+  return true;
 }
 export const hasSensitive = (t = '') => /\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Za-z]{5}\d{4}[A-Za-z]\b|\botp\b[^a-z]{0,10}\d{4,8}|\b(?:password|passcode)\s*(?:is|:|=)\s*\S+/i.test(t);
 export const stripSensitive = (t = '') => t.replace(/\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Za-z]{5}\d{4}[A-Za-z]\b|\botp\b[^a-z]{0,10}\d{4,8}|\b(?:password|passcode)\s*(?:is|:|=)\s*\S+/gi, ' ');
@@ -49,19 +54,17 @@ function read() {
   const now = new Date().toISOString();
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      if (!localStorage.getItem(KEY + '.recovery')) localStorage.setItem(KEY + '.recovery', raw);
-      const backup = readJson(BACKUP_KEY);
-      if (isDatabase(backup)) {
-        storageNotice = 'The demo database was recovered from its last saved backup.';
-        write(backup);
-        return backup;
-      }
-      storageNotice = 'Some demo data could not be loaded. A recovery copy is stored in this browser.';
+    if (raw && !localStorage.getItem(RECOVERY_KEY)) localStorage.setItem(RECOVERY_KEY, raw);
+    const backup = readJson(BACKUP_KEY);
+    if (isDatabase(backup)) {
+      storageNotice = 'The demo database was recovered from its last saved backup.';
+      write(backup);
+      return backup;
     }
+    if (raw) storageNotice = 'Some demo data could not be loaded. A recovery copy is stored in this browser.';
   } catch { /* Storage may be disabled. */ }
-  const requests = readJson('bolseva.requests.v1');
-  const records = readJson('bolseva.records.v2');
+  const requests = readJson(LEGACY_REQUESTS_KEY);
+  const records = readJson(LEGACY_RECORDS_KEY);
   const validRecords = (source) => Array.isArray(source) ? source.filter((r) => r && typeof (r.id || r.ref) === 'string') : [];
   const legacy = [...validRecords(stored?.records), ...validRecords(requests), ...validRecords(records)];
   const seen = new Set(), used = new Set(seeds.map((r) => Number(r.applicationNumber)));
@@ -121,6 +124,21 @@ export function updateRequest(id, patch) {
 }
 export const setStatus = (id, status, remarks) => Object.hasOwn(DEMO_STATUSES, status) ? updateRequest(id, { status, remarks }) : null;
 export const updateApplicationStatus = setStatus;
+export function clearAllDemoData() {
+  const { lastNumber } = read();
+  // Keep an initialized, empty store and its watermark. Removing the store would re-seed it.
+  const empty = { records: [], lastNumber };
+  if (!write(empty)) return false;
+  try {
+    for (const key of [LEGACY_REQUESTS_KEY, LEGACY_RECORDS_KEY, RECOVERY_KEY]) localStorage.removeItem(key);
+    if (readJson(BACKUP_KEY)?.records?.length) localStorage.removeItem(BACKUP_KEY);
+  } catch {
+    storageNotice = 'Could not remove all saved demo recovery data.';
+    return false;
+  }
+  storageNotice = '';
+  return true;
+}
 export function clearApplicationsCreatedOn(day = new Date()) {
   const db = read(), date = day.toDateString();
   const removed = db.records.filter((record) => !record.seed && new Date(record.createdAt).toDateString() === date);

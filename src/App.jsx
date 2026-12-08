@@ -5,7 +5,7 @@ import { speak, stopSpeak, startListening, abortListen, srSupported, hasVoice, o
 import { SCHEMES, STATUS } from './data.js';
 import { DOCS, POLICE, searchCatalog } from './forms.js';
 import { JOBS } from './catalog.js';
-import { clearApplicationsCreatedOn, getAllApplications, getStorageNotice, setStatus, summaryText, STATUSES, DEMO_STATUSES, searchApplications, CATEGORY_LABELS, redactTranscript } from './apps.js';
+import { APPLICATION_STORAGE_KEY, clearAllDemoData, clearApplicationsCreatedOn, getAllApplications, getStorageNotice, setStatus, summaryText, STATUSES, DEMO_STATUSES, searchApplications, CATEGORY_LABELS, redactTranscript } from './apps.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IDX = { hl: 0, en: 1, hi: 2 };
@@ -51,15 +51,50 @@ function Chakra({ size = 40 }) {   // 24-spoke wheel, flag-inspired decoration o
 const Tricolor = ({ h = 'h-1.5' }) => <div className="flex flex-col" aria-hidden="true"><div className={`${h} bg-[#FF9933]`} /><div className={`${h} bg-white`} /><div className={`${h} bg-[#138808]`} /></div>;
 
 const STATUS_COLORS = { submitted: 'bg-blue-100 text-blue-900', review: 'bg-orange-100 text-orange-900', additional: 'bg-yellow-100 text-yellow-900', approved: 'bg-green-100 text-green-900', rejected: 'bg-red-100 text-red-900', completed: 'bg-green-100 text-green-900', cancelled: 'bg-gray-200 text-gray-900' };
-function Applications({ records, demo = false, admin, refresh, onEdit, onClear }) {
+function Applications({ records, demo = false, admin, refresh, onEdit, onClear, onClearAll }) {
   const [query, setQuery] = useState(''), [category, setCategory] = useState(''), [status, setFilter] = useState(''), [feedback, setFeedback] = useState('');
   const [clearDay, setClearDay] = useState(null);
+  const clearDialog = useRef(null), clearButton = useRef(null), cancelClearButton = useRef(null);
   const visible = demo ? searchApplications(query, category, status, records) : records;
   const title = demo ? 'Demo Administration Dashboard' : 'My Applications';
   const prefix = demo ? 'demo' : 'mine';
   const date = (value) => new Date(value).toLocaleString();
+  const closeClearDialog = () => {
+    const dialog = clearDialog.current;
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+    clearButton.current.focus();
+  };
   return <section id={demo ? 'demo-data' : 'my-applications'} className="px-4 md:px-0 mt-8" aria-label={title}>
-    <h2 className="mb-2 text-lg font-extrabold">{title}</h2>
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-extrabold">{title}</h2>
+      {demo && <button type="button" ref={clearButton} disabled={!records.length} className="inline-flex items-center gap-2 rounded-lg bg-rust px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => {
+        const dialog = clearDialog.current;
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+        cancelClearButton.current.focus();
+      }}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M8 6V3h8v3m3 0-1 15H6L5 6m5 4v7m4-7v7" /></svg>
+        Clear All Data
+      </button>}
+    </div>
+    {demo && <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink/70">
+      <span>Total Entries: {records.length}</span>
+      {['submitted', 'review', 'approved', 'rejected'].map((key) => <span key={key}>{STATUSES[key]}: {records.filter((record) => record.status === key).length}</span>)}
+    </p>}
+    {demo && <dialog ref={clearDialog} aria-labelledby="clear-all-title" aria-describedby="clear-all-warning" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border-2 border-rust bg-white p-5 text-ink backdrop:bg-ink/50" onCancel={(event) => { event.preventDefault(); closeClearDialog(); }}>
+      <h3 id="clear-all-title" className="mb-2 text-lg font-extrabold">Clear All Data</h3>
+      <p id="clear-all-warning">Are you sure you want to delete all demo data? This will permanently remove all existing applications, complaints, application statuses and status history from the demo database. This action cannot be undone.</p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button type="button" ref={cancelClearButton} className="rounded border border-ink/30 px-3 py-2" onClick={closeClearDialog}>Cancel</button>
+        <button type="button" className="rounded bg-rust px-3 py-2 font-semibold text-white" onClick={() => {
+          const cleared = onClearAll();
+          closeClearDialog();
+          setClearDay(null);
+          setFeedback(cleared ? 'All demo data has been cleared successfully.' : 'Could not fully clear persistent demo data. Check browser storage.');
+        }}>Yes, Clear All Data</button>
+      </div>
+    </dialog>}
     {demo && <div className="mb-3 flex flex-wrap gap-2 text-sm">
       <input aria-label="Search applications" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Number, service or applicant" className="rounded-lg border-2 border-ink/30 bg-white p-2" />
       <select aria-label="Filter application category" value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border-2 border-ink/30 bg-white p-2"><option value="">All categories</option>{Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
@@ -77,7 +112,7 @@ function Applications({ records, demo = false, admin, refresh, onEdit, onClear }
       </div>
     </div> : <button type="button" className="mb-3 rounded-lg border border-rust px-3 py-2 text-sm font-semibold text-rust" onClick={() => setClearDay(new Date())}>Clear today's applications</button>)}
     {feedback && <p role="status" className="text-sm text-leaf">{feedback}</p>}
-    {!visible.length && <p className="text-sm text-ink/60">No matching applications.</p>}
+    {!visible.length && <p className="text-sm text-ink/60">{demo && !records.length ? 'No applications found. Create a new application using the BolSeva voice assistant to get started.' : 'No matching applications.'}</p>}
     <ul className="space-y-2">{visible.map((r) => <li key={r.id} className="rounded-xl border-2 border-ink/15 bg-white p-3">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><b>#{r.applicationNumber} · {r.title}</b><div className="text-sm text-ink/70">{r.applicantName || 'Applicant unspecified'} · {CATEGORY_LABELS[r.category]} · {r.id}</div></div><Badge k={r.status} /></div>
       <p className="text-xs text-ink/70">Created {date(r.createdAt)} · Updated {date(r.updatedAt)}</p>
@@ -191,18 +226,14 @@ function Browse({ onPick }) {
 }
 
 export default function App() {
+  const [featuresOpen, setFeaturesOpen] = useState(false);
   const [lang, setLang] = useState('auto');
   const [mic, setMic] = useState('idle');
   const [msgs, setMsgs] = useState([WELCOME]);
   const [text, setText] = useState('');
   const [admin, setAdmin] = useState(false);
   const adminRef = useRef(false);
-  const [reqs, setReqs] = useState(getAllApplications());
-  useEffect(() => {
-    const sync = () => setReqs(getAllApplications());
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, []);
+  const [reqs, setReqs] = useState(getAllApplications);
   const [auto, setAuto] = useState(true);
   const [heard, setHeard] = useState('');
   const [consent, setConsent] = useState(() => { try { return sessionStorage.getItem('bolseva.consent') === '1'; } catch { return false; } });
@@ -283,6 +314,22 @@ export default function App() {
   const stopSpeaking = () => { stopSpeak(); runId.current += 1; setMic('idle'); };
   const onMic = () => { if (mic === 'processing') return; if (mic === 'listening') stopListening(); else startListen(); };
   const resetAll = () => { abortListen(); stopSpeak(); runId.current += 1; st.current = fresh(); fails.current = 0; setHeard(''); setMic('idle'); setText(''); setMsgs([WELCOME]); };
+  useEffect(() => {
+    const sync = (event) => {
+      if (event.key !== APPLICATION_STORAGE_KEY) return;
+      const records = getAllApplications();
+      if (!records.length) resetAll();
+      setReqs(records);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  const clearDemo = () => {
+    const cleared = clearAllDemoData();
+    resetAll();
+    setReqs(getAllApplications());
+    return cleared;
+  };
   const clearToday = (day) => {
     if (!adminRef.current) return 0;
     const removed = clearApplicationsCreatedOn(day);
@@ -361,14 +408,21 @@ export default function App() {
             </button>
           </section>
 
-          <Browse onPick={(value, label) => run({ cmd: 'prepare', value, text: '' }, label)} />
-
-          <section className="px-4 md:px-0 mt-6" aria-label="Example commands">
-            <h2 className="font-extrabold text-lg">Aise boliye (Try saying)</h2>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {EXAMPLES.map((e) => <button key={e} onClick={() => run({ text: e, alts: [e], via: 'text' }, e)} className="px-3 py-2 rounded-full border-2 border-ink/30 bg-white text-sm text-left">“{e}”</button>)}
-            </div>
-          </section>
+          <div className="mx-4 mt-6 md:mx-0">
+            <button type="button" aria-expanded={featuresOpen} aria-controls="browse-features" onClick={() => setFeaturesOpen((open) => !open)} className="flex w-full items-center justify-between rounded-xl border-2 border-ink bg-white px-4 py-3 text-left font-bold">
+              {featuresOpen ? 'Hide features' : 'Show features'}
+              <span aria-hidden="true" className={`mr-1 h-2.5 w-2.5 border-b-2 border-r-2 border-ink ${featuresOpen ? 'rotate-[225deg]' : 'rotate-45'}`} />
+            </button>
+          </div>
+          <div id="browse-features" hidden={!featuresOpen}>
+            <Browse onPick={(value, label) => run({ cmd: 'prepare', value, text: '' }, label)} />
+            <section className="px-4 md:px-0 mt-6" aria-label="Example commands">
+              <h2 className="font-extrabold text-lg">Aise boliye (Try saying)</h2>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {EXAMPLES.map((e) => <button key={e} onClick={() => run({ text: e, alts: [e], via: 'text' }, e)} className="px-3 py-2 rounded-full border-2 border-ink/30 bg-white text-sm text-left">“{e}”</button>)}
+              </div>
+            </section>
+          </div>
         </div>
 
         <div>
@@ -412,7 +466,7 @@ export default function App() {
             {getStorageNotice() && <p className="mt-1 text-sm text-rust">{getStorageNotice()}</p>}
           </div>
           <Applications records={reqs.filter((r) => !r.seed)} admin={admin} refresh={() => setReqs(getAllApplications())} onEdit={(r) => run({ cmd: "resume_request", value: r.id }, "Edit " + r.id)} />
-          <Applications records={reqs} demo admin={admin} refresh={() => setReqs(getAllApplications())} onClear={clearToday} />
+          <Applications records={reqs} demo admin={admin} refresh={() => setReqs(getAllApplications())} onClear={clearToday} onClearAll={clearDemo} />
         </div>
       </div>
     </div>
