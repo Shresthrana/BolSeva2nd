@@ -3,6 +3,7 @@ import { prep, parseIncome, parseName } from './nlu.js';
 import { createRequest, updateRequest, findRequest, listRequests, hasSensitive, stripSensitive } from './apps.js';
 import { SCHEMES } from './data.js';
 import { JOBS, SCHEME_GUIDANCE, SCHEME_PORTAL, RULES, OCC, searchJobs, jobEligibility, qualLevelOf } from './catalog.js';
+import { statedNumericAge } from './semantic.js';
 const ALL = SCHEMES;
 
 export const PORTALS = { uidai: 'https://uidai.gov.in/', upsc: 'https://upsc.gov.in/', state: 'https://web.umang.gov.in/', licence: 'https://parivahan.gov.in/', emergency: 'https://112.gov.in/' };
@@ -14,7 +15,33 @@ const STREAMS = [[/computer science|cse|कंप्यूटर साइंस
 const stateOf = (t) => { const p = prep(t); for (const [k, v] of Object.entries(STATE_NAMES)) if (hasKw(p, [k])) return v; return null; };
 
 // Speech transcripts can omit punctuation between labeled details.
-const DETAIL_START = /(?:^|[\s,।;.!?])(?:(?:मेरा|मेरी|मेरे|mera|meri|mere|my)\s+)?(new address|naya address|नया पता|नया address|new name|naya naam|नया नाम|name|naam|नाम|occupation|profession|vyavsaay|vyavsay|व्यवसाय|पेशा|रोज़गार|रोजगार|age|umar|उम्र|आयु|qualification|yogyata|योग्यता|address|pata|पता|(?:(?:annual|family|saalana|सालाना|पारिवारिक)\s+)*(?:income|aamdani|आमदनी|आय|कमाई)|state|rajya|राज्य|incident location|ghatna ki jagah|घटना की जगह|घटनास्थल|incident description|ghatna ka vivaran|घटना का विवरण|क्या हुआ|kya hua|what happened|incident date|ghatna ki tareekh|घटना की तारीख़?|evidence|सबूत|persons involved|शामिल लोग|correction|district|zila|jila|ज़िला|जिला|preferred post|preferred service|पसंदीदा पद|witness|गवाह|accused|आरोपी)(?:\s*[:=]\s*|\s+)/giu;
+const PERCENTAGE_FIELDS = {
+  class10Percentage: /^(?:(?:class\s+|कक्षा\s+)?(?:10(?:th|वीं|वी)?|१०(?:वीं|वी)?|दसवीं|दसवी|tenth))$/iu,
+  class12Percentage: /^(?:(?:class\s+|कक्षा\s+)?(?:12(?:th|वीं|वी)?|१२(?:वीं|वी)?|बारहवीं|बारहवी|twelfth))$/iu,
+  graduationPercentage: /^(?:graduation|graduate|ग्रेजुएशन|स्नातक)$/iu,
+};
+const PERCENTAGE_UNIT = 'percentage marks|प्रतिशत अंक|percentage|percent|प्रतिशत|परसेंट|फीसदी|marks?|मार्क्स|मार्क|अंक';
+const PERCENTAGE_PREFIX = String.raw`(?:(?:में|mein|me)\s+)?(?:(?:i(?:\s+have)?\s+(?:got|scored|received)|my|मेरे को|मुझे|मेरे|मेरा|मेरी|mere ko|mujhe|mere|mera|meri)\s+)?(?:(?:${PERCENTAGE_UNIT})(?=\s|[:=])\s*[:=]?\s*)?(?:(?:is|are|was|were|हैं|है|थे|hain|hai|the)\s+)?`;
+const EDUCATION_LEVELS = Object.values(PERCENTAGE_FIELDS).map((re) => re.source.slice(1, -1)).join('|');
+const PERCENTAGE_LABEL = String.raw`(?:${EDUCATION_LEVELS})(?:\s+(?:(?:का|की|के|ka|ki|ke)\s+)?(?:${PERCENTAGE_UNIT})(?=\s|[:=])|(?=\s+${PERCENTAGE_PREFIX}[+-]?\p{Nd}))`;
+const PERCENTAGE_LABEL_SUFFIX = new RegExp(String.raw`\s+(?:(?:का|की|के|ka|ki|ke)\s+)?(?:${PERCENTAGE_UNIT})$`, 'iu');
+const SPOKEN_PERCENTAGE = new RegExp(
+  String.raw`^${PERCENTAGE_PREFIX}(\d+(?:\.\d+)?)\s*%?(?:\s*(?:${PERCENTAGE_UNIT}))?(?:\s+(?:मिले|मिला|मिली|mile|mila|mili)(?:\s+(?:हैं|है|थे|hain|hai|the))?)?$`,
+  'iu',
+);
+const scoreField = (label) => {
+  const level = label.replace(PERCENTAGE_LABEL_SUFFIX, '');
+  return Object.keys(PERCENTAGE_FIELDS).find((key) => PERCENTAGE_FIELDS[key].test(level));
+};
+const validPercentage = (value) => value === 'Not applicable' || (typeof value === 'number' && value >= 0 && value <= 100);
+function parsePercentage(raw) {
+  const text = raw.trim().replace(/[०-९]/g, (digit) => '०१२३४५६७८९'.indexOf(digit))
+    .replace(/^[\s:=]+|[\s,.।!?]+$/gu, '');
+  if (/^(?:(?:is|hai|है)\s+)?(?:n\/a|na|not applicable|not completed|लागू नहीं|पूरी नहीं की|नहीं किया|नहीं की|nahi kiya)$/iu.test(text)) return 'Not applicable';
+  const number = text.match(SPOKEN_PERCENTAGE);
+  return number && validPercentage(Number(number[1])) ? Number(number[1]) : undefined;
+}
+const DETAIL_START = new RegExp(String.raw`(?:^|[\s,।;.!?])(?:(?:मेरा|मेरी|मेरे|mera|meri|mere|my)\s+)?(${PERCENTAGE_LABEL}|new address|naya address|नया पता|नया address|new name|naya naam|नया नाम|name|naam|नाम|occupation|profession|vyavsaay|vyavsay|व्यवसाय|पेशा|रोज़गार|रोजगार|age|umar|उम्र|आयु|qualification|yogyata|योग्यता|address|pata|पता|(?:(?:annual|family|saalana|सालाना|पारिवारिक)\s+)*(?:income|aamdani|आमदनी|आय|कमाई)|state|rajya|राज्य|incident location|ghatna ki jagah|घटना की जगह|घटनास्थल|incident description|ghatna ka vivaran|घटना का विवरण|क्या हुआ|kya hua|what happened|incident date|ghatna ki tareekh|घटना की तारीख़?|evidence|सबूत|persons involved|शामिल लोग|correction|district|zila|jila|ज़िला|जिला|preferred post|preferred service|पसंदीदा पद|witness|गवाह|accused|आरोपी)(?:\s*[:=]\s*|\s+)`, 'giu');
 const DETAIL_FIELDS = {
   address: /^(address|pata|पता)$/i,
   newAddress: /^(new address|naya address|नया पता|नया address)$/i,
@@ -44,27 +71,46 @@ function unlistedOccupation(text, allowBare = false) {
     && !hasKw(prep(role), ['किस', 'क्या', 'कौन', 'नहीं पता', 'pata nahi', 'not sure', 'do not know', 'unknown', 'हाँ', 'नहीं', 'yes', 'no', 'पुरुष', 'महिला', 'मर्द', 'male', 'female', 'mard']);
 }
 
+const AGE_TOKEN = String.raw`((?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -])?[^\s,]+)`;
+const LABELED_AGE = new RegExp(String.raw`(?<![a-z])(?:aged?|umar|उम्र|आयु)(?![a-z])\s*[:=]?\s*(?:(?:is|hai|है)\s+)?${AGE_TOKEN}`, 'iu');
+const AGE_IN_YEARS = new RegExp(String.raw`(?:^|\s)${AGE_TOKEN}\s+(?:saal|sal|साल|years?|वर्ष)(?=\s|[.।,;!?]|$)`, 'iu');
+
 // Pulls every field it can out of one sentence. Never guesses: a field is only returned if the sentence says it.
 export function extract(raw) {
   const text = stripSensitive(raw), f = {};
   const clauses = detailClauses(text);
-  const nm = clauses.find(([label]) => /^(?:name|naam|नाम)$/i.test(label));
-  const name = nm?.[1].split(/[,।;]|\s+(?:is|hai|है|hoon|hun|and|aur|और|main|मैं)(?=\s|[,.।;!?]|$)/i)[0];
+  const nameIndex = clauses.findIndex(([label]) => /^(?:name|naam|नाम)$/i.test(label));
+  const named = clauses[nameIndex]?.[1].split(/[,।;]|\s+(?:is|hai|है|hoon|hun|and|aur|और|main|मैं)(?=\s|[,.।;!?]|$)/i)[0];
+  // In a batch, speech recognition can omit the age label between the name and state or income.
+  const nextLabel = clauses[nameIndex + 1]?.[0] || '';
+  const compact = /^(?:state|rajya|राज्य)$|(?:income|aamdani|आमदनी|आय|कमाई)$/i.test(nextLabel)
+    ? named?.match(/^(.+[\p{L}\p{M}.])\s+([0-9०-९]{1,3})$/u) : null;
+  const name = compact?.[1] ?? named;
   if (name && !/\b(change|karo|karwana|karna|karwani|badlo|badalna|badal|update|sudhar|correction|correct|banwana|badalwana)\b|बदल|करवाना|करना|सुधार/i.test(name)) { const v = name.trim().replace(/\.$/, ''); if (valid.name(v)) f.name = v; }
-  const ag = text.match(/(?<![a-z])(?:age|umar|उम्र|आयु)\s*(?:is|hai|है)?\s*([^\s,]+)/i) || text.match(/([^\s,]+)\s+(?:saal|sal|साल|years?|वर्ष)/i);
-  if (ag) { const v = parseIncome(ag[1]); if (v && v <= 120) f.age = v; }
+  const ag = text.match(LABELED_AGE) || text.match(AGE_IN_YEARS);
+  const ageToken = ag?.[1] ?? compact?.[2];
+  if (ageToken) {
+    const age = parseAge(ageToken);
+    if (age != null) f.age = age;
+  }
   const income = clauses.filter(([label]) => /(?:income|aamdani|आमदनी|आय|कमाई)$/i.test(label)).map(([, value]) => parseIncome(value)).find((value) => value > 0);
   if (income) f.annualIncome = income;
   const live = text.match(/(?:main|mai|मैं|i live in)\s+(.+?)\s+(?:mein|me|में|rehta|rehti|रहता|रहती)/i) || text.match(/^(?!.*\b(?:naam|name|income|age)\b)(.+?)\s+(?:mein|me|में)\s+(?:rehta|rehti|rehte|रहता|रहती|रहते)/i);
   if (live) { const place = live[1].replace(/,/g, ' ').trim(); const st = stateOf(place); const rest = place.split(/\s+/).filter((w) => !stateOf(w)).join(' '); if (rest) { f.address = rest; f.city = rest.split(/\s+/).pop(); } if (st) f.state = st; }
   const nn = text.match(/(?:naya naam|new name|नया नाम)\s+(.+?)(?:\s+(?:hai|है))?\s*$/i); if (nn) f.newName = nn[1].replace(/[.,।]$/, '').trim();
   const ph = text.match(/(?<!\d)([6-9]\d{9})(?!\d)/); if (ph) f.newMobile = ph[1];
-  const dm = text.match(/\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}/); if (dm) f.newDob = extractDate(dm[0]);
+  const dm = text.match(/(?<!\d)(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})(?!\d)/); if (dm) f.newDob = extractDate(dm[0]);
   { const pp = prep(text); for (const [k, kws] of Object.entries(OCC)) if (hasKw(pp, kws)) { f.occupation = k; break; }
     if (hasKw(pp, ['female', 'mahila', 'woman', 'ladki', 'aurat', 'महिला', 'औरत', 'लड़की'])) f.gender = 'female'; else if (hasKw(pp, ['male', 'purush', 'aadmi', 'ladka', 'mard', 'मर्द', 'पुरुष', 'आदमी', 'लड़का'])) f.gender = 'male';
     if (hasKw(pp, ['zameen nahi', 'khet nahi', 'no land', 'bhumihin', 'जमीन नहीं', 'भूमिहीन'])) f.landOwner = false; else if (hasKw(pp, ['khet hai', 'zameen hai', 'own land', 'जमीन है', 'खेत है', 'land hai'])) f.landOwner = true; }
   const dt = extractDate(text); if (dt) f.incidentDate = dt;
   for (const [label, value] of clauses) {
+    const score = scoreField(label);
+    if (score) {
+      const percentage = parsePercentage(value);
+      if (percentage != null) f[score] = percentage;
+      continue;
+    }
     const field = Object.keys(DETAIL_FIELDS).find((key) => DETAIL_FIELDS[key].test(label));
     if (field && value && !/^(?:change|badal|बदल|karwana|करवाना)\b/i.test(value)) f[field] = value;
   }
@@ -75,8 +121,9 @@ export function extract(raw) {
     if (city) { f.state = CITY_STATE[city]; f.stateInferred = true; }
   }
   if (!f.state && f.city && CITY_STATE[f.city.toLowerCase()]) { f.state = CITY_STATE[f.city.toLowerCase()]; f.stateInferred = true; }
-  for (const [re, label] of STREAMS) if (re.test(f.qualification || text)) { f.stream = label; break; }
-  for (const [re, label] of QUALS) if (re.test(f.qualification || text)) { f.qualification = f.stream ? `${label} ${f.stream}` : label; break; }
+  const education = f.qualification || text.replace(DETAIL_START, (match, label) => scoreField(label) ? ' ' : match);
+  for (const [re, label] of STREAMS) if (re.test(education)) { f.stream = label; break; }
+  for (const [re, label] of QUALS) if (re.test(education)) { f.qualification = f.stream ? `${label} ${f.stream}` : label; break; }
   const district = clauses.find(([label]) => /^(district|zila|jila|जिला|ज़िला)$/i.test(label));
   if (district?.[1]) f.district = district[1];
   const post = clauses.find(([label]) => /^(preferred post|preferred service|पसंदीदा पद)$/i.test(label));
@@ -91,10 +138,10 @@ export function extract(raw) {
 }
 
 export const POLICE = [
-  { id: 'theft', title: 'Theft', kw: ['theft', 'stolen', 'chori', 'चोरी', 'dacoity', 'dakaiti', 'डकैती'] },
-  { id: 'harassment', title: 'Harassment', kw: ['harassment', 'harass', 'harassed', 'harassing', 'pareshan', 'chhed', 'chhedchhad', 'उत्पीड़', 'उत्पीड़न', 'उत्पीड़ित', 'परेशान', 'छेड़छाड़', 'छेड़ छाड़'] },
-  { id: 'attack', title: 'Attack', high: true, kw: ['attack', 'attacked', 'hamla', 'hamle', 'हमला', 'हमले', 'आक्रमण'] },
-  { id: 'assault', title: 'Assault', high: true, kw: ['assault', 'maarpeet', 'marpit', 'मारपीट', 'मार पीट', 'maara', 'मारा'] },
+  { id: 'theft', title: 'Theft', titleHi: 'चोरी', kw: ['theft', 'थेफ्ट', 'थैफ्ट', 'stolen', 'chori', 'चोरी', 'dacoity', 'dakaiti', 'डकैती'] },
+  { id: 'harassment', title: 'Harassment', titleHi: 'उत्पीड़न', kw: ['harassment', 'हैरसमेंट', 'हैरैसमेंट', 'हरासमेंट', 'हैरासमेंट', 'harass', 'harassed', 'harassing', 'pareshan', 'chhed', 'chhedchhad', 'उत्पीड़', 'उत्पीड़न', 'उत्पीड़ित', 'परेशान', 'छेड़छाड़', 'छेड़ छाड़'] },
+  { id: 'attack', title: 'Attack', titleHi: 'हमला', high: true, kw: ['attack', 'अटैक', 'अटेक', 'attacked', 'hamla', 'hamle', 'हमला', 'हमले', 'आक्रमण'] },
+  { id: 'assault', title: 'Assault', titleHi: 'मारपीट', high: true, kw: ['assault', 'असॉल्ट', 'असाल्ट', 'maarpeet', 'marpit', 'मारपीट', 'मार पीट', 'maara', 'मारा'] },
 ];
 const hasKw = (p, kws) => kws.some((k) => new RegExp('(?<=^|\\s)' + prep(k) + '(?=\\s|$)').test(p));
 const complaintMatches = (raw) => POLICE.filter((c) => hasKw(prep(raw), c.kw));
@@ -108,17 +155,27 @@ const MONTHS = [
   'august|aug|अगस्त', 'september|sep|sept|सितंबर|सितम्बर',
   'october|oct|अक्टूबर', 'november|nov|नवंबर|नवम्बर', 'december|dec|दिसंबर|दिसम्बर',
 ];
-const SPOKEN_DATE = new RegExp(`(?<!\\d)(\\d{1,2})\\s+(${MONTHS.join('|')})\\.?\\s+(\\d{4})(?!\\d)`, 'iu');
+const MONTH_NAME = `(${MONTHS.join('|')})`;
+const SPOKEN_DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
+const DAY_FIRST_DATE = new RegExp(`(?<!\\d)${SPOKEN_DAY}\\s+(?:of\\s+)?${MONTH_NAME}\\.?,?\\s+(\\d{4})(?!\\d)`, 'iu');
+const MONTH_FIRST_DATE = new RegExp(`(?<!\\p{L})${MONTH_NAME}\\.?\\s+${SPOKEN_DAY},?\\s+(\\d{4})(?!\\d)`, 'iu');
+function isCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 export function extractDate(t, now = new Date()) {
   const text = t.normalize('NFC').replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
+  const isoDate = text.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/)?.[0];
+  if (isoDate) return isCalendarDate(isoDate) ? isoDate : null;
   const numeric = text.match(/(?<!\d)(\d{1,2})(?:\s*[/.-]\s*|\s+)(\d{1,2})(?:\s*[/.-]\s*|\s+)(\d{4})(?!\d)/);
-  const spoken = numeric ? null : text.match(SPOKEN_DATE);
-  if (numeric || spoken) {
-    const [, day, month, year] = numeric || spoken;
+  const dayFirst = numeric || text.match(DAY_FIRST_DATE);
+  const monthFirst = dayFirst ? null : text.match(MONTH_FIRST_DATE);
+  if (dayFirst || monthFirst) {
+    const [day, month, year] = dayFirst ? dayFirst.slice(1) : [monthFirst[2], monthFirst[1], monthFirst[3]];
     const monthNumber = numeric ? Number(month) : MONTHS.findIndex((names) => names.split('|').includes(month.toLowerCase())) + 1;
     const iso = `${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}`;
-    const date = new Date(iso);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+    return isCalendarDate(iso) ? iso : null;
   }
   const p = prep(t);
   for (const [w, d] of Object.entries(REL)) if (hasKw(p, [w])) { const x = new Date(now); x.setDate(x.getDate() + d); return [x.getFullYear(), String(x.getMonth() + 1).padStart(2, '0'), String(x.getDate()).padStart(2, '0')].join('-'); }
@@ -134,6 +191,14 @@ export const DOCS = {
 };
 const FORM_FIELDS = { renewal: ['name', 'state'], correction: ['name', 'state', 'correction'], new: ['name', 'age', 'address', 'state'], update_name: ['name', 'newName'], update_address: ['name', 'newAddress'], update_mobile: ['name', 'newMobile'], correct_dob: ['name', 'newDob'], lost: ['name', 'state'] };
 const hasKw0 = (p, kws) => kws.some((k) => new RegExp('(?<=^|\\s)' + prep(k) + '(?=\\s|$)').test(p));
+export function isCreateRequest(raw) {
+  const p = prep(raw);
+  return hasKw0(p, [
+    'create a new', 'create new', 'क्रिएट ए न्यू', 'क्रिएट न्यू', 'क्रियेट ए न्यू', 'क्रियेट न्यू',
+    'banwana', 'banwani', 'banwane', 'banvana', 'बनवाना', 'बनवानी', 'बनवाने',
+  ]) || (hasKw0(p, ['register', 'registration', 'registry', 'रजिस्टर', 'रजिस्टर्ड', 'रजिस्ट्री', 'रजिस्ट्रेशन', 'पंजीकरण'])
+    && !hasKw0(p, ['how', 'kaise', 'कैसे', 'नहीं', 'नही', 'nahi', 'not']));
+}
 export function docAction(raw) {
   const p = prep(raw), h = (...k) => hasKw0(p, k);
   if (h('lost', 'kho gaya', 'kho gayi', 'khoya', 'duplicate', 'replacement', 'खो गया', 'गुम')) return 'lost';
@@ -157,7 +222,10 @@ export const docRoute = (raw) => {
   const D = DOCS[d], p = prep(raw);
   const h = (...words) => hasKw(p, words);
   const certificate = d === 'income' || d === 'residence';
-  const a = h('status','स्टेटस','स्थिति') ? 'status' : h('renewal','renew','navinikaran','नवीनीकरण','रिन्यू') ? 'renewal' : certificate && h('correction','correct','update','sudhar','सुधार','बदलना') ? 'correction' : h('apply','application form','banwana','बनवाना','बनवानी','आवेदन') && !h('change','update','badal','badalwana','बदलवाना','सुधार') ? 'new' : docAction(raw);
+  const create = (h('apply', 'application form', 'bharna', 'भरना', 'आवेदन') || isCreateRequest(raw)
+    || (h('i need a', 'i need an', 'i want a', 'i want an') && !h('do i need', 'if i need')))
+    && !h('change', 'update', 'badal', 'badalwana', 'बदलवाना', 'सुधार');
+  const a = h('status','स्टेटस','स्थिति') ? 'status' : h('renewal','renew','navinikaran','नवीनीकरण','रिन्यू') ? 'renewal' : certificate && h('correction','correct','update','sudhar','सुधार','बदलना') ? 'correction' : create ? 'new' : docAction(raw);
   if (d === 'income' && a === 'new') return 'income_certificate';
   if (a === 'update' || !a) return `doc:menu:${d}`;
   if (!D.actions.includes(a)) return `doc:na:${d}:${a}`;
@@ -167,14 +235,15 @@ export const docRoute = (raw) => {
 const L = (l, hl, en, hi) => (l === 'en' ? en : l === 'hi' ? hi || hl : hl);
 const DOC_SPEECH_NAMES = { aadhaar: 'आधार कार्ड', licence: 'ड्राइविंग लाइसेंस', residence: 'निवास प्रमाणपत्र', income: 'आय प्रमाणपत्र' };
 const JOB_SPEECH_NAMES = { upsc_cse: 'यूपीएससी', rrb_ntpc: 'रेलवे भर्ती', sbi: 'एसबीआई बैंक की नौकरियों', police: 'पुलिस भर्ती', defence: 'रक्षा भर्ती' };
+const JOB_FIELDS = ['name', 'age', 'qualification', 'state', ...Object.keys(PERCENTAGE_FIELDS), 'preferredPost'];
 const infoCue = (l, title, titleHi) => L(l, `Yeh rahi ${title} se judi jaankari.`, `Here’s the information about ${title}.`, `यह रही ${titleHi} से जुड़ी जानकारी।`);
 export const SERVICES = {
   income_certificate: { prefix: 'SVC', title: 'Income Certificate', fields: ['name', 'age', 'address', 'district', 'state', 'annualIncome'], optional: ['age', 'district'], portal: PORTALS.state, official: 'Apply via your state e-District / service portal (find it on UMANG). Identity verification, document upload and any fee happen there.' },
   aadhaar_address: { prefix: 'DOC', title: 'Aadhaar address update', fields: ['name', 'newAddress'], portal: PORTALS.uidai, official: 'Address updates are done on the UIDAI portal (myAadhaar) with OTP login and a supporting document. BolSeva never handles OTPs or your Aadhaar number.' },
   police_complaint: { prefix: 'CMP', title: 'Police complaint (draft)', fields: ['name', 'incidentDescription', 'incidentDate', 'incidentLocation'], portal: PORTALS.emergency, official: 'This is a complaint DRAFT and a local BolSeva ticket. It is NOT an FIR and has not been sent to the police. To register an FIR, visit your nearest police station or your state police citizen portal. In danger, call 112.' },
-  upsc_cse: { prefix: 'JOB', title: 'UPSC Civil Services (IAS/IPS/IFS)', fields: ['name', 'age', 'qualification', 'state', 'preferredPost'], optional: ['preferredPost'], portal: PORTALS.upsc, official: 'Apply only on the official UPSC website when the notification is open. Check dates and fees there; BolSeva has no live vacancy data.' },
+  upsc_cse: { prefix: 'JOB', title: 'UPSC Civil Services (IAS/IPS/IFS)', fields: JOB_FIELDS, optional: ['preferredPost'], portal: PORTALS.upsc, official: 'Apply only on the official UPSC website when the notification is open. Check dates and fees there; BolSeva has no live vacancy data.' },
 };
-for (const j of JOBS) if (j.id !== 'upsc_cse') SERVICES['job_' + j.id] = { prefix: 'JOB', title: j.title, fields: ['name', 'age', 'qualification', 'state', 'preferredPost'], optional: ['preferredPost'], portal: j.portal, job: j, official: `Apply only on the official website (${j.org}) when the notification is open. Check dates, fee and eligibility there; BolSeva has no live vacancy data.` };
+for (const j of JOBS) if (j.id !== 'upsc_cse') SERVICES['job_' + j.id] = { prefix: 'JOB', title: j.title, fields: JOB_FIELDS, optional: ['preferredPost'], portal: j.portal, job: j, official: `Apply only on the official website (${j.org}) when the notification is open. Check dates, fee and eligibility there; BolSeva has no live vacancy data.` };
 SERVICES.upsc_cse.job = JOBS.find((j) => j.id === 'upsc_cse');
 for (const [id, sc] of Object.entries(ALL)) SERVICES['scheme_' + id] = { prefix: 'SCH', title: `${sc.name}: application assistance`, fields: ['name', 'age', 'state', 'annualIncome'], portal: SCHEME_PORTAL[id] || sc.portal, official: SCHEME_GUIDANCE[id] };
 SERVICES.job_search = { prefix: 'JOB', title: 'Job search', fields: ['qualification', 'age'], results: 'jobs', portal: 'https://www.ncs.gov.in/' };
@@ -182,7 +251,16 @@ SERVICES.scheme_screen = { prefix: 'SCH', title: 'Scheme eligibility check', fie
 for (const [d, D] of Object.entries(DOCS)) for (const a of Object.keys(FORM_FIELDS)) if (D.actions.includes(a) && !LEGACY[`${d}:${a}`]) SERVICES[`doc_${d}_${a}`] = { prefix: 'DOC', title: `${D.title}: ${ACT_TITLE[a]}`, fields: FORM_FIELDS[a], portal: D.portal, official: DOC_OFFICIAL(d) };
 const LABEL = { district: ['District','Zila','ज़िला'], preferredPost: ['Preferred post','Pasand ka pad','पसंदीदा पद'], occupation: ['Occupation', 'Vyavsaay', 'व्यवसाय'], gender: ['Gender', 'Ling', 'लिंग'], landOwner: ['Own farmland', 'Apni zameen', 'अपनी ज़मीन'], newName: ['New name', 'Naya naam', 'नया नाम'], newMobile: ['New mobile number', 'Naya mobile number', 'नया मोबाइल नंबर'], newDob: ['Correct date of birth', 'Sahi janm tithi', 'सही जन्म तिथि'], incidentDescription: ['What happened (your words)', 'Kya hua (aapke shabd)', 'क्या हुआ (आपके शब्द)'], incidentDate: ['Incident date', 'Ghatna ki tareekh', 'घटना की तारीख'], incidentLocation: ['Incident location', 'Ghatna ki jagah', 'घटना की जगह'], name: ['Name', 'Naam', 'नाम'], address: ['Address', 'Pata', 'पता'], state: ['State', 'State', 'राज्य'], annualIncome: ['Annual income', 'Saalana aamdani', 'सालाना आमदनी'], newAddress: ['New address', 'Naya pata', 'नया पता'], correction: ['What to correct', 'Kya sudhaarna hai', 'क्या सुधारना है'], age: ['Age', 'Umar', 'उम्र'], qualification: ['Qualification', 'Yogyata', 'योग्यता'] };
 const ASK = { district: ['Which district?','Kaun sa zila?','कौन सा ज़िला?'], preferredPost: ['Which post do you prefer?','Kaunsa pad chahte hain?','आप कौन सा पद चाहते हैं?'], occupation: ['What do you do? (farmer, student, artisan, worker, business)', 'Aap kya kaam karte hain? (kisan, student, karigar, mazdoor, business)', 'आप क्या काम करते हैं? (किसान, छात्र, कारीगर, मज़दूर, व्यापार)'], gender: ['Are you male or female?', 'Aap purush hain ya mahila?', 'आप पुरुष हैं या महिला?'], landOwner: ['Do you own farmland? (yes or no)', 'Kya aapke naam par kheti ki zameen hai? (haan ya nahi)', 'क्या आपके नाम पर खेती की ज़मीन है? (हाँ या नहीं)'], newName: ['What is the new name, exactly as it should appear?', 'Naya naam kya hona chahiye, jaisa likhna hai?', 'नया नाम क्या होना चाहिए, जैसा लिखना है?'], newMobile: ['Tell me the new mobile number.', 'Naya mobile number batayein.', 'नया मोबाइल नंबर बताइए।'], newDob: ['What is the correct date of birth? (for example 15/03/1998)', 'Sahi janm tithi kya hai? (jaise 15/03/1998)', 'सही जन्म तिथि क्या है? (जैसे 15/03/1998)'], incidentDescription: ['Please describe what happened.', 'Kripya batayein kya hua.', 'कृपया बताइए क्या हुआ।'], incidentDate: ['When did it happen? (for example today, yesterday or 15/03/2026)', 'Yeh kab hua? (jaise aaj, kal ya 15/03/2026)', 'यह कब हुआ? (जैसे आज, कल या 15/03/2026)'], incidentLocation: ['Where did it happen?', 'Yeh kahan hua?', 'यह कहाँ हुआ?'], name: ['What is your name?', 'Aapka naam kya hai?', 'आपका नाम क्या है?'], address: ['Which address do you live at?', 'Aap kis pate par rehte hain?', 'आप किस पते पर रहते हैं?'], state: ['Which state?', 'Kaun sa state?', 'कौन सा राज्य?'], annualIncome: ['What is your annual family income?', 'Aapki saalana family income kitni hai?', 'आपकी सालाना पारिवारिक आमदनी कितनी है?'], newAddress: ['Tell me the new address.', 'Naya address batayein.', 'नया पता बताइए।'], correction: ['What needs to be corrected (name, date of birth, address)?', 'Kya sudhaarna hai (naam, janm tithi, pata)?', 'क्या सुधारना है (नाम, जन्म तिथि, पता)?'], age: ['What is your age?', 'Aapki umar kitni hai?', 'आपकी उम्र कितनी है?'], qualification: ['What is your highest qualification (for example B.Tech)?', 'Aapki sabse badi qualification kya hai (jaise B.Tech)?', 'आपकी सबसे बड़ी योग्यता क्या है (जैसे बी.टेक)?'] };
-const lab = (k, l) => LABEL[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1], ask = (k, l) => ASK[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1];
+Object.assign(LABEL, {
+  class10Percentage: ['Class 10 percentage', 'Dasvi ka percentage', 'कक्षा 10 का प्रतिशत'],
+  class12Percentage: ['Class 12 percentage', 'Barahvi ka percentage', 'कक्षा 12 का प्रतिशत'],
+  graduationPercentage: ['Graduation percentage', 'Graduation ka percentage', 'स्नातक का प्रतिशत'],
+});
+const lab = (k, l) => LABEL[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1];
+const percentageGuidance = (l) => L(l, '0 se 100 tak batayein. Agar padhai poori nahi ki hai to “not applicable” boliye.', 'Give a value from 0 to 100, or say “not applicable” if you did not complete that level.', '0 से 100 के बीच बताइए। अगर यह पढ़ाई पूरी नहीं की है, तो “लागू नहीं” बोलिए।');
+const ask = (k, l) => k in PERCENTAGE_FIELDS
+  ? `${L(l, `Aapka ${lab(k, l)} kya hai?`, `What is your ${lab(k, l).toLowerCase()}?`, `आपका ${lab(k, l)} कितना है?`)} ${percentageGuidance(l)}`
+  : ASK[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1];
 const KEYS = { incidentLocation: /incident location|ghatna ki jagah|घटना की जगह|जगह|स्थान/i, incidentDate: /incident date|tareekh|तारीख|दिनांक/i, incidentDescription: /incident description|ghatna ka vivaran|घटना का विवरण|विवरण/i, name: /naam|name|नाम/i, address: /address|pata|पता/i, annualIncome: /income|aamdani|आमदनी/i, age: /age|umar|उम्र/i, newAddress: /address|pata|पता/i, state: /state|rajya|राज्य/i, qualification: /qualification|yogyata|योग्यता/i };
 const EDIT_WORDS = ['edit', 'update', 'change', 'galat', 'wrong', 'badlo', 'badal', 'sudhar', 'बदलो', 'बदलें', 'बदलना', 'बदलकर', 'गलत', 'सुधारो', 'सुधारें', 'ठीक करो', 'अपडेट', 'एडिट'];
 const isCorrection = (text) => hasKw(prep(text), EDIT_WORDS);
@@ -210,10 +288,27 @@ function applyEdit(s, key, raw, l) {
   }
   return nextAsk({ ...s, fields, editKey: null, history: [...(s.history || []).filter((k) => k !== key), key] }, l);
 }
-const fmt = (k, v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : k === 'newMobile' ? 'XXXXXXXX' + String(v).slice(-2) : k === 'annualIncome' ? 'Rs. ' + Number(v).toLocaleString('en-IN') : v);
+const fmt = (k, v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : k === 'newMobile' ? 'XXXXXXXX' + String(v).slice(-2) : k === 'annualIncome' ? 'Rs. ' + Number(v).toLocaleString('en-IN') : k in PERCENTAGE_FIELDS && typeof v === 'number' ? `${v}%` : v);
 const valid = { gender: (v) => ['male', 'female'].includes(v), occupation: (v) => !!v, newMobile: (v) => /^[6-9]\d{9}$/.test(v), newDob: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v) < new Date() && !isNaN(new Date(v)), name: (v) => /^[^\d]{2,}$/.test(v), age: (v) => v >= 14 && v <= 100, annualIncome: (v) => v > 0 };
-const validValue = (id, key, value) => key === 'age' && (id === 'job_search' || SERVICES[id]?.job)
-  ? value >= 1 && value <= 120 : !valid[key] || valid[key](value);
+function parseAge(raw) {
+  const text = raw.trim().replace(/[०-९]/g, (digit) => '०१२३४५६७८९'.indexOf(digit));
+  return /^[+-]?\d+(?:\.\d*)?$/.test(text) ? Number(text) : parseIncome(text);
+}
+function ageRange(id) {
+  if (id.startsWith('scheme_') || id === 'doc_aadhaar_new') return [0, 120];
+  if (id === 'job_search' || SERVICES[id]?.job) return [1, 120];
+  return [14, 100];
+}
+function validValue(id, key, value) {
+  if (key === 'age') {
+    const [min, max] = ageRange(id);
+    return Number.isInteger(value) && value >= min && value <= max;
+  }
+  if (key in PERCENTAGE_FIELDS) return validPercentage(value);
+  if (key === 'incidentDate' || key === 'newDob') return isCalendarDate(value) && (!valid[key] || valid[key](value));
+  if (key === 'annualIncome') return Number.isFinite(value) && valid[key](value);
+  return !valid[key] || valid[key](value);
+}
 
 const SCHEME_WORDS = {
   pmkisan: ['pm kisan', 'pmkisan', 'p m kisan', 'पीएम किसान', 'पी एम किसान', 'farmer scheme', 'kisan yojana', 'किसान योजना'],
@@ -225,10 +320,14 @@ const schemeAliases = (id) => [ALL[id].name, ALL[id].nameHi, ...SCHEME_WORDS[id]
 const SHORT_PENSION = ['pension', 'पेंशन'].map(prep);
 const schemeOf = (p) => SHORT_PENSION.includes(p) ? 'pension' : Object.keys(SCHEME_WORDS).find((id) => hasKw(p, schemeAliases(id)));
 const jobOf = (p) => JOBS.find((job) => hasKw(p, job.kw));
-export const isJobRegistration = (raw) => hasKw(prep(raw), ['register', 'registration', 'रजिस्टर', 'रजिस्टर्ड', 'रजिस्ट्रेशन', 'पंजीकरण']);
 const JOB_SEARCH = [
   'naukri', 'naukriyan', 'naukriyon', 'नौकरी', 'नौकरियाँ', 'नौकरियां', 'नौकरियों',
   'job', 'jobs', 'recruitment', 'bharti', 'भर्ती', 'भर्तियाँ', 'भर्तियां', 'भर्तियों',
+];
+const GOVERNMENT_SERVICES = [
+  'सरकारी सेवा', 'सरकारी सेवाएँ', 'सरकारी सेवाओं', 'गवर्नमेंट सेवा', 'गवर्नमेंट सेवाएँ', 'गवर्नमेंट सेवाओं',
+  'government सेवा', 'government सेवाएँ', 'government सेवाओं',
+  'government service', 'government services', 'govt service', 'govt services', 'sarkari seva', 'sarkari sevayein',
 ];
 
 export function isNamedLookup(raw, route) {
@@ -244,7 +343,7 @@ export function isNamedLookup(raw, route) {
 function serviceRoute(raw, has) {
   const p = prep(raw), statusW = has('status', 'स्टेटस');
   const sid = schemeOf(p);
-  const applyW = hasKw(p, ['apply', 'bharna', 'banwana', 'banwani', 'आवेदन', 'बनवाना']);
+  const applyW = hasKw(p, ['apply', 'bharna', 'आवेदन']) || isCreateRequest(raw);
   if (sid && !statusW) {
     if (has('prepare', 'tayar', 'taiyar', 'तैयार')) return 'scheme_' + sid;
     if (has('eligib', 'patra', 'पात्र')) return 'screen:' + sid;
@@ -262,15 +361,16 @@ export function route(raw) {
   { const r = docRoute(raw); if (r) return r; }
   const job = jobOf(p);
   if (job) {
-    const apply = hasKw(p, ['apply', 'bharna', 'form', 'banwana', 'आवेदन', 'फॉर्म', 'अप्लाई', 'bharte', 'fill']) || isJobRegistration(raw);
+    const apply = hasKw(p, ['apply', 'bharna', 'form', 'आवेदन', 'फॉर्म', 'अप्लाई', 'bharte', 'fill']) || isCreateRequest(raw);
     return apply ? (job.id === 'upsc_cse' ? job.id : 'job_' + job.id) : `job:info:${job.id}`;
   }
   if (has('aadhaar', 'aadhar', 'आधार') && has('address', 'pata', 'पता')) return 'aadhaar_address';
   { const r = serviceRoute(raw, has); if (r) return r; }
+  if (hasKw(p, GOVERNMENT_SERVICES)) return 'svc:menu';
   if (hasKw(p, JOB_SEARCH)) return 'job_search';
   return null;
 }
-const missing = (s) => SERVICES[s.id].fields.filter((k) => !SERVICES[s.id].optional?.includes(k) && s.fields[k] == null && (!SERVICES[s.id].when?.[k] || SERVICES[s.id].when[k](s.fields)));
+const missing = (s) => SERVICES[s.id].fields.filter((k) => !SERVICES[s.id].optional?.includes(k) && !(s.existingApplication && k in PERCENTAGE_FIELDS) && s.fields[k] == null && (!SERVICES[s.id].when?.[k] || SERVICES[s.id].when[k](s.fields)));
 const m = (text, extra = {}) => ({ text, ...extra });
 
 const qualificationName = (min, l) => (l === 'hi'
@@ -338,7 +438,11 @@ function review(s, l) {
   const sv = SERVICES[s.id], rows = sv.fields.map((k) => ({ key: k, label: lab(k, 'en'), value: s.fields[k] == null ? '' : fmt(k, s.fields[k]) }));
   let note = '';
   if (s.id === 'police_complaint') note = 'COMPLAINT DRAFT prepared by BolSeva — not an FIR, not sent to the police. Your description is kept in your own words.';
-  const eligibilityWarning = sv.job ? jobMismatch(s.fields, [sv.job], l) : '';
+  let eligibilityWarning = sv.job ? jobMismatch(s.fields, [sv.job], l) : '';
+  if (s.id === 'scheme_pension' && s.fields.age != null && RULES.pension(s.fields).ok === false) {
+    eligibilityWarning = L(l, 'Old Age Pension ki demo ayu-seema 60 saal se shuru hoti hai.', 'The age entered is below the Old Age Pension demo minimum of 60. Check the age before confirming.', 'दर्ज उम्र वृद्धावस्था पेंशन की डेमो न्यूनतम आयु 60 साल से कम है। पुष्टि से पहले उम्र जाँच लें।');
+    note = eligibilityWarning;
+  }
   if (sv.job) note = eligibilityWarning || `${L(l,
     'Aapki umar aur qualification demo criteria se milti hain.',
     'Your age and qualification match the demo criteria.',
@@ -364,10 +468,11 @@ function nextAsk(s, l) {
   const prompt = batchPrompt
     ? L(l, `Yeh jaankari ek saath bol sakte hain: ${labels}. Har jawaab ke saath uska naam boliye.`, `You can say these details together: ${labels}. Say the field name before each answer.`, `आप ये जानकारियाँ एक साथ बता सकते हैं: ${labels}। हर जवाब से पहले बताइए कि वह किस जानकारी का जवाब है।`)
     : ask(miss[0], l);
-  return { form: { ...s, stage: 'collect', asking: miss[0], batchPrompt }, msgs: [m(prompt)] };
+  const guidance = batchPrompt && miss.some((key) => key in PERCENTAGE_FIELDS) ? ` ${percentageGuidance(l)}` : '';
+  return { form: { ...s, stage: 'collect', asking: miss[0], batchPrompt }, msgs: [m(prompt + guidance)] };
 }
 function chooseComplaint(s, options, l) {
-  return { form: { ...s, stage: 'complaintCategory', options: options.map((c) => c.id) }, msgs: [m(L(l, 'Shikayat ka prakar batayein.', 'Which type of complaint is this?', 'शिकायत का प्रकार बताइए।'), { actions: options.map((c) => ({ label: c.title, cmd: 'complaint_type', value: c.id })), ...(options.some((c) => c.high) ? { card: { type: 'emergency' } } : {}) })] };
+  return { form: { ...s, stage: 'complaintCategory', options: options.map((c) => c.id) }, msgs: [m(L(l, 'Shikayat ka prakar batayein.', 'Which type of complaint is this?', 'शिकायत का प्रकार बताइए।'), { actions: options.map((c) => ({ label: l === 'hi' ? c.titleHi : c.title, cmd: 'complaint_type', value: c.id })), ...(options.some((c) => c.high) ? { card: { type: 'emergency' } } : {}) })] };
 }
 function startComplaint(s, cat, l) {
   const state = { ...s, stage: 'collect', complaintType: cat?.title };
@@ -380,8 +485,35 @@ export function matchApplications(text, records) {
   const words = doc ? DOCS[doc].title : jobOf(p)?.title || ALL[schemeOf(p)]?.name;
   return words ? records.filter((r) => r.title.toLowerCase().includes(words.toLowerCase())) : [];
 }
-export function begin(id, raw, l, direct = false) {
+function labelSchemeApplication(result, id, l) {
+  const scheme = ALL[id.slice('scheme_'.length)];
+  if (scheme && result.form?.stage === 'collect') {
+    const title = L(l, `${scheme.name} ka aavedan.`, `Application for ${scheme.name}.`, `${scheme.nameHi} का आवेदन।`);
+    result.msgs[0].text = `${title} ${result.msgs[0].text}`;
+  }
+  return result;
+}
+function seniorGuidance(id, raw, l, context) {
+  const statedAge = extract(raw).age ?? statedNumericAge(raw);
+  const age = statedAge >= 1 && statedAge <= 120 ? statedAge : context?.age;
+  const pension = age == null
+    ? L(l, 'Old Age Pension ki demo umar 60 se shuru hoti hai.', 'The Old Age Pension demo starts at age 60.', 'वृद्धावस्था पेंशन की डेमो आयु-सीमा 60 साल से शुरू होती है।')
+    : age >= 60
+      ? L(l, 'Umar ' + age + ' saal hai, jo demo age shart poori karti hai.', 'At age ' + age + ', they meet the demo age requirement for Old Age Pension.', 'उम्र ' + age + ' साल है, इसलिए वृद्धावस्था पेंशन की डेमो आयु-शर्त पूरी होती है।')
+      : L(l, 'Umar ' + age + ' saal hai. Demo umar 60 se shuru hoti hai.', 'At age ' + age + ', they are below the demo age requirement of 60 for Old Age Pension.', 'उम्र ' + age + ' साल है। वृद्धावस्था पेंशन की डेमो आयु-सीमा 60 साल से शुरू होती है।');
+  const verify = L(l, 'Income aur rajya ke niyam bhi verify karne honge.', 'Income and state rules still need verification.', 'आय और राज्य के नियमों की भी जाँच करनी होगी।');
+  const jobsRequested = id.startsWith('senior:jobs');
+  const outsideJobAges = age != null && !JOBS.some((job) => age >= job.minAge && age <= job.maxAge);
+  const jobs = jobsRequested && outsideJobAges
+    ? L(l, 'Is umar ke liye demo naukriyon ki suchi mein koi match nahi hai.', 'No job in the demo catalog matches that age.', 'इस उम्र के लिए डेमो नौकरी सूची में कोई मेल नहीं है।')
+    : '';
+  const actions = [{ label: L(l, 'Old Age Pension', 'Old Age Pension', 'वृद्धावस्था पेंशन'), cmd: 'prepare', value: 'scheme:info:pension' }];
+  if (jobsRequested && !outsideJobAges) actions.push({ label: L(l, 'Naukri ki patarta jaanchein', 'Check job eligibility', 'नौकरी की पात्रता जाँचें'), cmd: 'prepare', value: 'job_search' });
+  return { form: null, seniorContext: { age }, msgs: [m([pension, verify, jobs].filter(Boolean).join(' '), { actions })] };
+}
+export function begin(id, raw, l, direct = false, seniorContext) {
   if (hasSensitive(raw)) return { form: null, msgs: [m(L(l, 'Kripya Aadhaar number, OTP ya password na batayein.', 'Please use fictional details and omit ID numbers, OTPs and passwords.', 'कृपया काल्पनिक जानकारी दें और आधार नंबर, ओटीपी या पासवर्ड साझा न करें।'))] };
+  if (id.startsWith('senior:')) return seniorGuidance(id, raw, l, id.endsWith(':followup') ? seniorContext : null);
   if (id.startsWith('create:')) return begin(id.slice('create:'.length), raw, l, true);
   if (id.startsWith('update:')) {
     const [, type, key] = id.split(':');
@@ -428,17 +560,13 @@ Fee: ${j.fee}\nDeadline: ${j.deadline}\nSAMPLE information, not a live notificat
   const s = { id, fields: {}, stage: 'collect', history: [] };
   if (!SERVICES[id]) return { form: null, msgs: [m(L(l, 'Yeh seva BolSeva mein uplabdh nahi hai.', 'This service is unavailable in BolSeva.', 'यह सेवा बोलसेवा में उपलब्ध नहीं है।'))] };
   const result = collect(s, raw, l);
-  const scheme = id.startsWith('scheme_') && ALL[id.slice('scheme_'.length)];
-  if (scheme && result.form?.stage === 'collect') {
-    const title = L(l, `${scheme.name} ka aavedan.`, `Application for ${scheme.name}.`, `${scheme.nameHi} का आवेदन।`);
-    result.msgs[0].text = `${title} ${result.msgs[0].text}`;
-  }
-  return result;
+  return id.startsWith('scheme_') ? labelSchemeApplication(result, id, l) : result;
 }
 function parseAnswer(ak, raw) {
   const t = stripSensitive(raw).trim();
   if (!t) return undefined;
-  return ak === 'name' ? parseName(t) : ak === 'annualIncome' ? parseIncome(t) : ak === 'age' ? parseIncome(t) : ak === 'incidentDate' ? extractDate(t) : ak === 'newMobile' ? (t.match(/[6-9]\d{9}/) || [null])[0] : ak === 'newDob' ? extract(t).newDob : ak === 'newName' ? parseName(t) : ak === 'occupation' ? extract(t).occupation : ak === 'gender' ? extract(t).gender : ak === 'landOwner' ? (/(nahi|no|नहीं)/i.test(t) ? false : /(haan|yes|hai|हां|हाँ)/i.test(t) ? true : undefined) : t;
+  if (ak in PERCENTAGE_FIELDS) return parsePercentage(t);
+  return ak === 'name' ? parseName(t) : ak === 'annualIncome' ? parseIncome(t) : ak === 'age' ? parseAge(t) : ak === 'incidentDate' ? extractDate(t) : ak === 'newMobile' ? (t.match(/[6-9]\d{9}/) || [null])[0] : ak === 'newDob' ? extract(t).newDob : ak === 'newName' ? parseName(t) : ak === 'occupation' ? extract(t).occupation : ak === 'gender' ? extract(t).gender : ak === 'landOwner' ? (/(nahi|no|नहीं)/i.test(t) ? false : /(haan|yes|hai|हां|हाँ)/i.test(t) ? true : undefined) : t;
 }
 
 function collect(s, raw, l) {
@@ -457,15 +585,23 @@ function collect(s, raw, l) {
   const sk = /^(skip|koi nahi|none|pata nahi|नहीं पता|कोई नहीं)$/i.test(raw.trim());
   if (s.asking && (SERVICES[s.id].optional || []).includes(s.asking) && sk) fields[s.asking] = 'Not provided';
   const batch = isComplaint && keys.some((k) => k !== s.asking && e[k] != null);
-  const ak = batch || detailClauses(raw).length ? null : s.asking; // Only a standalone answer fills the prompted field by position.
+  const repeatedSchemeRequest = s.asking && s.id.startsWith('scheme_') && route(raw) === s.id;
+  const ak = batch || repeatedSchemeRequest || detailClauses(raw).length ? null : s.asking; // Only a standalone answer fills the prompted field by position.
   if (ak && fields[ak] == null) fields[ak] = parseAnswer(ak, raw);
   for (const k of Object.keys(fields)) if (fields[k] != null && fields[k] !== s.fields[k] && !validValue(s.id, k, fields[k])) delete fields[k];
   const hist = [...(s.history || [])]; for (const k of Object.keys(fields)) if (s.fields[k] !== fields[k] && !hist.includes(k)) hist.push(k);
-  const next = nextAsk({ ...s, fields, history: hist, batchPrompt: false }, l);
+  const next = nextAsk({ ...s, fields, history: hist, batchPrompt: repeatedSchemeRequest ? s.batchPrompt : false }, l);
   if (s.asking === 'incidentDate' && next.form?.asking === 'incidentDate' && raw.trim()) {
     next.msgs = [m(L(l, 'Tareekh samajh nahi aayi. Jaise “7 December 2026” ya “aaj” boliye.', 'I couldn’t read the date. Say a date like “7 December 2026” or “today”.', 'तारीख़ समझ नहीं आई। कृपया “7 दिसंबर 2026” या “आज” जैसे बोलें।'))];
   }
-  return next;
+  if (s.asking === 'age' && next.form?.stage === 'collect' && next.form.asking === 'age' && raw.trim() && !repeatedSchemeRequest) {
+    const [min, max] = ageRange(s.id);
+    next.msgs = [m(L(l,
+      'Umar poore saalon mein ' + min + ' se ' + max + ' ke beech batayein.',
+      'Please say the age in whole years, from ' + min + ' to ' + max + '.',
+      'कृपया उम्र पूरे सालों में ' + min + ' से ' + max + ' के बीच बताइए।'))];
+  }
+  return repeatedSchemeRequest ? labelSchemeApplication(next, s.id, l) : next;
 }
 
 function results(s, l) {
@@ -510,7 +646,8 @@ export function resume(rec, l, edit = false) {
     if (!validValue(rec.formId, k, fields[k])) delete fields[k];
   }
   const category = rec.formId === 'police_complaint' && POLICE.find((c) => rec.title.startsWith(`${c.title} complaint`));
-  const state = { id: rec.formId, fields, stage: 'collect', history: [], draftId: rec.id, complaintType: category?.title };
+  const state = { id: rec.formId, fields, stage: 'collect', history: [], draftId: rec.id, complaintType: category?.title,
+    existingApplication: !['draft', 'awaiting'].includes(rec.status) };
   return edit ? editPrompt(state, l) : nextAsk(state, l);
 }
 export const reprompt = (s, l) => {
@@ -552,12 +689,13 @@ export function step(s, inp, l) {
   const replacement = text.match(/(?:\s+to\s+|\s+बदलकर\s+|(?<!घटना)\s+की जगह\s+|\s+(?:nahi|नहीं|not)\s*,?\s*)(.+)$/i);
   if (correction || s.stage === 'chooseEdit' || (replacement && has('nahi', 'नहीं', 'not', 'की जगह'))) {
     const key = keys.filter((k) => hasKw(p, LABEL[k])).sort((a, b) => LABEL[b][0].length - LABEL[a][0].length)[0]
+      || detailClauses(`${text} `).map(([label]) => scoreField(label)).find((field) => keys.includes(field))
       || keys.find((k) => KEYS[k]?.test(text));
     if (key && replacement) return applyEdit(s, key, replacement[1], l);
     if (key || correction || s.stage === 'chooseEdit') return editPrompt(s, l, key);
   }
   if (s.stage === 'review') {
-    if (cmd === 'confirm' || has('haan', 'yes', 'confirm', 'हां', 'हाँ')) {
+    if (cmd === 'confirm' || /^(?:(?:yes|han|ha)(?: please| confirm(?: it| karein| karo)?)?|confirm(?: it| karein| karo)?|हा|हां|(?:हां )?(?:कंफर्म|कन्फर्म)(?: करें| करो)?|पुष्टि करें)$/.test(p)) {
       if (missing(s).length) return nextAsk(s, l);
       const sv = SERVICES[s.id], portal = s.portal || sv.portal, rec = commit(s, sv, portal);
       if (!rec) return { form: null, msgs: [m(L(l, 'Yeh demo application ab available nahi hai. Naya form shuru karein.', 'This demo application is no longer available. Start a new form.', 'यह डेमो आवेदन अब उपलब्ध नहीं है। नया फ़ॉर्म शुरू करें।'))] };
@@ -577,5 +715,9 @@ export function step(s, inp, l) {
   if (cmd === 'restart' || has('start again', 'restart', 'shuru se', 'फिर से शुरू')) return begin(s.id, '', l);
   if (has('pichla', 'previous', 'undo', 'hata do', 'हटा', 'go back', 'peeche', 'wapas', 'पीछे')) { const k = (s.history || []).slice(-1)[0]; if (k) return nextAsk({ ...s, fields: { ...s.fields, [k]: null }, history: s.history.slice(0, -1) }, l); }
   if (has('form dikhao', 'dikhao', 'show form', 'details batao')) return review(s, l);
+  if (!cmd && s.id === 'police_complaint' && s.stage === 'collect' && !s.complaintType && !s.fields.incidentDescription) {
+    const category = POLICE.find((c) => c.kw.some((word) => prep(word) === p));
+    if (category) return startComplaint({ ...s, seed: text, asking: null }, category, l);
+  }
   return collect(s, text, l);
 }

@@ -18,6 +18,73 @@ afterEach(() => { cleanup(); delete window.SpeechRecognition; });
 const startMic = () => { render(<App />); fireEvent.click(screen.getByRole('checkbox', { name: /Jawab ke baad mic/ })); /* auto-listen off */ fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); };
 
 describe('microphone', () => {
+  it('splits the screenshot transcript into name, age, state and income', async () => {
+    startMic();
+    act(() => sessions.at(-1).say('I want to apply for Old Age Pension'));
+    await screen.findByText(/Application for Old Age Pension/);
+    fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+    act(() => sessions.at(-1).say('name is Sushmita AJ 65 state Karnataka annual income 1 lakh'));
+    const review = within(await screen.findByTestId('form-review'));
+    for (const detail of ['Sushmita AJ', '65', 'Karnataka', 'Rs. 1,00,000']) expect(review.getByText(detail)).toBeTruthy();
+  });
+
+  it('accepts a spoken age of five and shows the pension age requirement at review', async () => {
+    startMic();
+    const reply = async (words) => {
+      fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+      act(() => sessions.at(-1).say(words));
+    };
+    act(() => sessions.at(-1).say('I want to apply for Old Age Pension'));
+    await screen.findByText(/Application for Old Age Pension/);
+    await reply('Name Sushmita, state Karnataka, annual income 1 lakh');
+    await screen.findByText('What is your age?');
+    await reply('5 year old Sushmita');
+    const review = within(await screen.findByTestId('form-review'));
+    expect(review.getByText('5')).toBeTruthy();
+    expect(review.getByText(/below the Old Age Pension demo minimum of 60/)).toBeTruthy();
+  });
+  it.each([
+    ['7 March 2025', '2025-03-07'], ['7th March 2025', '2025-03-07'], ['7th December 2026', '2026-12-07'],
+  ])('keeps the English theft complaint date %s through review and saving', async (transcript, date) => {
+    startMic();
+    const reply = async (words) => {
+      fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+      act(() => sessions.at(-1).say(words));
+    };
+    act(() => sessions.at(-1).say('My phone was stolen'));
+    await screen.findByText(/What is your name|You can say these details together/);
+    await reply('My name is Alex');
+    await screen.findByText(/When did it happen/);
+    await reply(transcript);
+    await screen.findByText('Where did it happen?');
+    await reply('Outside the market');
+    expect(within(await screen.findByTestId('form-review')).getByText(date)).toBeTruthy();
+    await reply('yes');
+    await screen.findByTestId('ticket-card');
+    const { listRequests } = await import('../src/apps.js');
+    expect(listRequests()[0].fields.incidentDate).toBe(date);
+  });
+  it('lists available document services from the screenshot question and opens Update', async () => {
+    startMic();
+    act(() => sessions.at(-1).say('मेरे लिए कौन सी गवर्नमेंट सेवाएं उपलब्ध है'));
+    for (const name of ['Aadhaar card', 'Driving licence', 'Residence Certificate', 'Income Certificate']) {
+      await screen.findByRole('button', { name });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Driving licence' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    await screen.findByRole('button', { name: 'Update address' });
+  });
+  it.each(['क्रिएट ए न्यू वन ड्राइविंग लाइसेंस', 'बनवाना चाहता हूं नया', 'create new one', 'create a new one', 'register कराना चाहता हूँ'])('starts the displayed driving licence application for %s', async (transcript) => {
+    startMic();
+    act(() => sessions.at(-1).say('ड्राइविंग लाइसेंस'));
+    await screen.findByRole('button', { name: 'Create a new one' });
+    fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+    act(() => sessions.at(-1).say(transcript));
+    await screen.findByText(/आप ये जानकारियाँ एक साथ बता सकते हैं.*नाम/);
+    fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+    act(() => sessions.at(-1).say('मेरा नाम राहुल शर्मा है मेरी उम्र 25 साल है मेरा पता बेंगलुरु है मेरा राज्य कर्नाटक है'));
+    expect(within(await screen.findByTestId('form-review')).getByText(/Driving licence/)).toBeTruthy();
+  });
   it.each(['इसमें आवेदन करने मुझे', 'से आवेदन की तैयारी'])('applies to the displayed housing scheme for the transcript %s', async (transcript) => {
     startMic();
     act(() => sessions.at(-1).say('पीएम आवास योजना के बारे में बताओ'));

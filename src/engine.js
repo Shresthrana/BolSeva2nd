@@ -2,7 +2,8 @@
 // Reply languages: 'hi' = Devanagari Hindi, 'hl' = Roman Hindi (Hinglish), 'en' = English.
 import { norm, tokens, detectIntent, smalltalk, parseYesNo, extractRef } from './nlu.js';
 import * as Forms from './forms.js';
-import { findRequest, getAllApplications, setStatus, DEMO_STATUSES } from './apps.js';
+import { matchSemanticIntent } from './semantic.js';
+import { findRequest, getAllApplications, hasSensitive, setStatus, DEMO_STATUSES } from './apps.js';
 import { STATUS, findRecord } from './data.js';
 
 const IDX = { hl: 0, en: 1, hi: 2 };
@@ -48,7 +49,7 @@ const S = {
   help: ['Aap bol sakte hain: "PM Kisan payment kab aayegi", "income certificate banwana hai", ya "meri bike chori ho gayi". Aap likh bhi sakte hain.', 'You can say: "When will my PM Kisan payment arrive", "I need an income certificate", or "my bike was stolen". You can also type.', 'आप बोल सकते हैं: "मेरी पीएम किसान की पेमेंट कब आएगी", "मुझे इनकम सर्टिफिकेट बनवाना है", या "मेरी बाइक चोरी हो गई"। आप लिख भी सकते हैं।'],
   thanks: ['Aapka swagat hai! Aur kuch madad chahiye?', "You're welcome! Anything else?", 'आपका स्वागत है! और कुछ मदद चाहिए?'],
   bye: ['Dhanyavad! Phir milenge.', 'Goodbye! See you again.', 'धन्यवाद! फिर मिलेंगे।'],
-  unknown1: [(h) => `Maine suna: "${h}". Yeh mujhe samajh nahi aaya. Aap yeh keh sakte hain: "PM Kisan payment kab aayegi", "income certificate banwana hai", ya "meri bike chori ho gayi".`, (h) => `I heard: "${h}". I couldn't match that to a service. Try: "When will my PM Kisan payment arrive", "I need an income certificate", or "my bike was stolen".`, 'मुझे समझ नहीं आया। आप दोबारा बोल सकते हैं।'],
+  unknown1: [(h) => `Maine suna: "${h}". Yeh mujhe samajh nahi aaya. Aap yeh keh sakte hain: "PM Kisan payment kab aayegi", "income certificate banwana hai", ya "meri bike chori ho gayi".`, 'I couldn’t understand. Please speak again.', 'मुझे समझ नहीं आया। आप दोबारा बोल सकते हैं।'],
   unknown2: ['Mujhe abhi bhi samajh nahi aaya. Neeche se koi seva chuniye, ya likhkar bataiye.', "I still couldn't understand. Please choose a service below, or type it.", 'मुझे अभी भी समझ नहीं आया। नीचे से कोई सेवा चुनिए, या लिखकर बताइए।'],
 };
 
@@ -185,7 +186,10 @@ function applicationTurn(s, inp, l) {
   const changing = /kar do|kar dein|कर दो|कर दें|set\b|mark\b|change.*status|update.*status/.test(raw);
   const explicitStatus = tokens(norm(text.replace(/\bkya\s+hua\b|क्या\s+हुआ/giu, ' '))).has('status');
   const referenceCue = /\b(?:application|complaint|reference|case|ticket)\s+(?:number|no\.?|id|nambar)\b|(?:आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत|केस|रेफ़रेंस|रेफरेंस)\s+(?:नंबर|नम्बर|संख्या|आईडी)/i.test(raw);
-  const tracking = explicitStatus || (referenceCue && tokens(n).has('status')) || detectIntent(n)?.intent === 'status' && /payment|पेमेंट|kisan|pension|पेंशन/.test(n) || (!!status && /application|complaint|आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत/.test(raw));
+  const words = tokens(n);
+  const paymentLookup = detectIntent(n)?.intent === 'status' && /payment|kisan|pension/.test(n)
+    && (words.has('when') || !Forms.isCreateRequest(text));
+  const tracking = explicitStatus || (referenceCue && words.has('status')) || paymentLookup || (!!status && /application|complaint|आवेदन|एप्लीकेशन|एप्लिकेशन|शिकायत/.test(raw));
   if (!tracking && !(status && changing)) return null;
   const ref = extractRef(inp.alts || [text]);
   if (s.flow === 'status' && !status && !ref && !changing) return null;
@@ -212,12 +216,20 @@ function applicationFromContext(last, n, raw, explicitService) {
     .filter((action) => action.cmd === 'prepare' && action.kind === 'ok');
   if (choices.length !== 1) return null;
   const target = choices[0].value;
-  if (!explicitService && /^(?:upsc_cse$|job_)/.test(target) && (words.has('apply') || Forms.isJobRegistration(raw))) return target;
-  if ((!explicitService || explicitService === 'scheme:menu') && target?.startsWith('scheme_') && words.has('apply') && !words.has('register')) return target;
+  const createRequest = Forms.isCreateRequest(raw);
+  const create = words.has('apply') || createRequest;
+  if (!explicitService && /^create:(?:doc_|income_certificate$)/.test(target) && create) return target;
+  if (!explicitService && /^(?:upsc_cse$|job_)/.test(target) && create) return target;
+  if ((!explicitService || explicitService === 'scheme:menu') && target?.startsWith('scheme_') && create && (!words.has('register') || createRequest)) return target;
   return null;
 }
 
 export function handle(s, inp, l = 'hl') {
+  if (!inp.cmd && hasSensitive(inp.text)) {
+    const warning = btn(l, 'Aadhaar/PAN number, OTP ya password na batayein. Demo jaankari dein.', 'Please use fictional details and omit ID numbers, OTPs and passwords.', 'कृपया काल्पनिक जानकारी दें और आधार या पैन नंबर, ओटीपी या पासवर्ड साझा न करें।');
+    return { state: s, msgs: [msg(warning)], expects: !!(s.form || s.flow) };
+  }
+  if (inp.alts?.some(hasSensitive)) inp = { ...inp, alts: inp.alts.filter((text) => !hasSensitive(text)) };
   const tracking = applicationTurn(s, inp, l);
   if (tracking) return { ...tracking, state: { ...tracking.state, meta: { last: tracking.msgs, unk: 0 } }, expects: tracking.expects ?? !!tracking.state.flow };
   const meta = s.meta || { last: [], unk: 0 };
@@ -225,9 +237,16 @@ export function handle(s, inp, l = 'hl') {
   let form = s.form || null, f = null;
   const n = inp.text ? norm(inp.text) : '';
   const explicitService = !inp.cmd && n ? Forms.route(inp.text) : null;
+  // Keep specific deterministic routes in control. Semantic results can refine broad menus.
+  const broadRoute = !explicitService || ['scheme:menu', 'scheme_screen', 'job_search', 'svc:menu'].includes(explicitService);
+  const semanticService = !form && !s.flow && !inp.cmd && n && broadRoute && matchSemanticIntent(inp.text, meta.seniorContext);
+  const alternateService = !form && !s.flow && !inp.cmd && inp.via === 'voice' && n && !explicitService && !semanticService
+    && !detectIntent(n) && !smalltalk(n)
+    ? inp.alts?.slice(1).map((text) => Forms.route(text)).find((id) => id?.startsWith('scheme:info:') || id?.startsWith('job:info:'))
+    : null;
   const contextualApplication = !form && !s.flow && !inp.cmd && n
     ? applicationFromContext(meta.last, n, inp.text, explicitService) : null;
-  const service = contextualApplication || explicitService;
+  const service = contextualApplication || semanticService || explicitService || alternateService;
   const namedLookup = service && Forms.isNamedLookup(inp.text, service);
   if (inp.cmd === 'start' && ['complaint', 'schemes', 'discover'].includes(inp.kind)) { Forms.saveDraft(form); f = Forms.begin(({ complaint: 'complaint:menu', schemes: 'scheme:menu', discover: 'scheme_screen' })[inp.kind], '', l); }
   else if (inp.cmd === 'resume_request' || inp.cmd === 'update_request') { const rec = findRequest(inp.value); if (form) Forms.saveDraft(form); f = rec ? Forms.resume(rec, l, inp.cmd === 'update_request') : null; }
@@ -242,8 +261,8 @@ export function handle(s, inp, l = 'hl') {
     else if (!sw && it && it.intent !== 'apply' && it.intent !== 'status' && it.strength >= 2) { Forms.saveDraft(form); form = null; }
     else f = Forms.step(form, inp, l);
   } else if (form) f = Forms.step(form, inp, l);
-  else if (!inp.cmd && (s.stage !== 'confirm' || namedLookup)) { if (service) f = Forms.begin(service, inp.text, l); else if (detectIntent(n)?.intent === 'complaint') f = Forms.begin('complaint:menu', '', l); else if (detectIntent(n)?.intent === 'apply') f = Forms.begin('svc:menu', '', l); }
-  if (f) return { state: { ...fresh(), form: f.form, meta: { last: f.msgs, unk: 0 } }, msgs: f.msgs, expects: !!f.form };
+  else if (!inp.cmd && (s.stage !== 'confirm' || namedLookup || explicitService?.startsWith('scheme_'))) { if (service) f = Forms.begin(service, inp.text, l, false, meta.seniorContext); else if (detectIntent(n)?.intent === 'complaint') f = Forms.begin('complaint:menu', '', l); else if (detectIntent(n)?.intent === 'apply' || Forms.isCreateRequest(inp.text || '')) f = Forms.begin('svc:menu', '', l); }
+  if (f) return { state: { ...fresh(), form: f.form, meta: { last: f.msgs, unk: 0, seniorContext: f.seniorContext } }, msgs: f.msgs, expects: !!f.form };
   const r = core({ ...s, form: null, meta }, inp, l);
   const next = { last: r.keep ? meta.last : r.msgs.length ? r.msgs : meta.last, unk: r.unknown ? meta.unk + 1 : 0 };
   return { ...r, state: { ...r.state, meta: next }, expects: !!(r.state.flow || r.state.form) };

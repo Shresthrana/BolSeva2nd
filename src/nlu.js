@@ -43,14 +43,14 @@ export const DICT = {
 };
 
 const DEV = /[\u0900-\u097F]/;
-export function clean(s = '') {
+export function clean(s = '', preserveDecimal = false) {
   return s.normalize('NFC').toLowerCase()
     .replace(/[०-९]/g, (d) => '०१२३४५६७८९'.indexOf(d))
     .replace(/\u093C/g, '').replace(/\u0901/g, '\u0902')               // nukta, chandrabindu
     .replace(/\u0945/g, '\u0947').replace(/\u0949/g, '\u094B')          // candra e / o
     .replace(/\u0940/g, '\u093F').replace(/\u0942/g, '\u0941')          // long ii, uu -> short
     .replace(/\u0908/g, '\u0907').replace(/\u090A/g, '\u0909')
-    .replace(/[.,!?।"'()\-:;]/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(preserveDecimal === true ? /[!?।"'()\-:;,]|(?<!\d)\.|\.(?!\d)/g : /[.,!?।"'()\-:;]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 const collapse = (w) => (/^[a-z]+$/.test(w) ? w.replace(/(.)\1+/g, '$1') : w);   // paanch -> panch, kharaab -> kharab
 export const prep = (s) => clean(s).split(' ').filter(Boolean).map(collapse).join(' ');
@@ -62,7 +62,7 @@ for (const [canon, v] of Object.entries(DICT)) {
   for (const w of v.split('|')) { const k = prep(w); if (k.includes(' ')) MULTI.push([new RegExp(`(?<=^|\\s)${esc(k)}(?=\\s|$)`, 'g'), canon, k.length]); else if (!TOK.has(k)) TOK.set(k, canon); }
 }
 MULTI.sort((a, b) => b[2] - a[2]);
-const FUZZY = [...TOK.keys()].filter((k) => /^[a-z]{6,}$/.test(k));
+const FUZZY = [...TOK.keys()].filter((k) => /^[a-z]{6,}$/.test(k) && !['apply', 'register'].includes(TOK.get(k)));
 function lev1(a, b) { // true when edit distance <= 1
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
@@ -181,7 +181,8 @@ const mkRaw = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [clean
 const WORDNUM = mkRaw({ ek: 1, one: 1, एक: 1, do: 2, two: 2, दो: 2, teen: 3, three: 3, तीन: 3, char: 4, four: 4, चार: 4, panch: 5, paanch: 5, five: 5, पांच: 5, chhe: 6, six: 6, छह: 6, saat: 7, seven: 7, सात: 7, aath: 8, eight: 8, आठ: 8, nau: 9, nine: 9, नौ: 9, das: 10, ten: 10, दस: 10, bees: 20, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, बीस: 20, tees: 30, तीस: 30, ikkis: 21, इक्कीस: 21, baais: 22, बाईस: 22, teis: 23, तेईस: 23, chaubis: 24, चौबीस: 24, pachchis: 25, पच्चीस: 25, chhabbis: 26, sattais: 27, atthais: 28, pachis: 25, pachees: 25, chhabis: 26, unatis: 29, chalis: 40, चालीस: 40, pachas: 50, पचास: 50, saath: 60, साठ: 60, sattar: 70, सत्तर: 70, assi: 80, अस्सी: 80, nabbe: 90, नब्बे: 90, dedh: 1.5, डेढ: 1.5, dhai: 2.5, ढाई: 2.5 });
 const LAKH = new Set(['lakh', 'lac', 'lak', 'laakh', 'लाख'].map(clean)), THOU = new Set(['hazaar', 'hazar', 'hajar', 'thousand', 'हजार', 'k'].map(clean));
 export function parseIncome(raw) {
-  const w = clean(raw.replace(/(\d),(?=\d)/g, '$1').replace(/[₹]|rs\.?|rupees?|rupaye|रुपये/gi, ' ')).split(' ').filter(Boolean);
+  if (/(?:^|\s)[-−]\s*[0-9०-९]/u.test(raw)) return null;
+  const w = clean(raw.replace(/(\d),(?=\d)/g, '$1').replace(/[₹]|rs\.?|rupees?|rupaye|रुपये/gi, ' '), true).split(' ').filter(Boolean);
   const i = w.findIndex((x) => /^\d+(\.\d+)?$/.test(x) || x in WORDNUM);
   if (i < 0) return null;
   let v = /^\d/.test(w[i]) ? parseFloat(w[i]) : WORDNUM[w[i]];

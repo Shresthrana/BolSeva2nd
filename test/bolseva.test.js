@@ -95,7 +95,7 @@ describe('scheme application follow-ups', () => {
   });
 });
 const income = 'Mujhe income certificate banwana hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, main Gurgaon Haryana mein rehta hoon, mera district Gurgaon hai aur meri annual family income teen lakh rupaye hai.';
-const upsc = 'Mujhe UPSC Civil Services ke liye apply karna hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, maine B.Tech Computer Science kiya hai, main Haryana se hoon aur IAS officer banna chahta hoon.';
+const upsc = 'Mujhe UPSC Civil Services ke liye apply karna hai. Mera naam Rahul Sharma hai, meri age 23 saal hai, maine B.Tech Computer Science kiya hai, main Haryana se hoon aur IAS officer banna chahta hoon. Class 10 percentage 85, Class 12 percentage 90, graduation percentage 78.';
 const incident = 'Mera naam Rahul Sharma hai, main Sector 15 Gurgaon mein rehta hoon. Kal shaam 7 baje market ke paas do logon ne mere upar attack kiya. Unhone mujhe dhamki di aur mere saath maarpeet ki. Mera ek dost bhi wahan maujood tha. Mujhe police complaint register karani hai.';
 const say = (c, text, admin = false) => c.say({ text, via: 'voice', admin });
 function createIncome() {

@@ -16,6 +16,35 @@ describe('document availability', () => {
   it.each([['Driving licence renewal', 'doc_licence_renewal'], ['domicile certificate documents', 'doc:info:residence:docs'], ['Income certificate correction', 'doc_income_correction']])('%s', (q, id) => expect(route(q)).toBe(id));
   it('shows only relevant options', () => { expect(DOCS.licence.actions).toContain('renewal'); expect(DOCS.licence.actions).not.toContain('update_mobile'); });
 });
+describe('new document applications by voice', () => {
+  it.each([
+    ['ड्राइविंग लाइसेंस में रजिस्ट्री कराना चाहता हूँ', 'doc_licence_new'],
+    ['आधार कार्ड की registry कराना चाहता हूँ', 'doc_aadhaar_new'],
+    ['आय प्रमाण पत्र register कराना चाहता हूँ', 'income_certificate'],
+    ['निवास प्रमाण पत्र का रजिस्ट्रेशन करना है', 'doc_residence_new'],
+    ['पीएम आवास योजना की रजिस्ट्री कराना चाहता हूँ', 'scheme_awas'],
+    ['एसबीआई बैंक में रजिस्ट्री कराना चाहता हूँ', 'job_sbi'],
+  ])('starts the named application for %s', (text, id) => {
+    const c = chat('hi');
+    c.say({ text, via: 'voice' });
+    expect(c.state.form?.id).toBe(id);
+  });
+  it('keeps a registration procedure question informational', () => {
+    expect(route('ड्राइविंग लाइसेंस की रजिस्ट्री कैसे करें')).toBe('doc:info:licence:steps');
+    expect(route('PM Kisan ke liye registration kaise karein?')).toBe('scheme:info:pmkisan');
+  });
+  it('opens the newly named document even when another document is displayed', () => {
+    const c = chat('hi');
+    c.say('आधार कार्ड');
+    c.say('क्रिएट ए न्यू वन ड्राइविंग लाइसेंस');
+    expect(c.state.form?.id).toBe('doc_licence_new');
+  });
+  it('asks which service when a new document is requested without context', () => {
+    const c = chat('hi');
+    expect(c.say('बनवाना चाहता हूं नया')).toBe('कौन सी सरकारी सेवा चाहिए?');
+    expect(c.state.form).toBeNull();
+  });
+});
 describe('document update by voice', () => {
   it('Aadhaar name update: collect -> review -> confirm', () => {
     const c = chat(); expect(c.say('Aadhaar mein naam change karwana hai')).toMatch(/ek saath bol sakte hain: Naam, Naya naam/);

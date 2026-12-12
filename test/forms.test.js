@@ -1,10 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { chat } from './helpers.js';
 import { extract, route, SERVICES, PORTALS } from '../src/forms.js';
-import { listRequests, setStatus } from '../src/apps.js';
+import { createRequest, listRequests, setStatus } from '../src/apps.js';
 beforeEach(() => localStorage.clear());
 
 describe('multi-field extraction from one sentence', () => {
+  it('keeps the English tens and units together in spoken ages', () => {
+    expect(extract('I am sixty five years old').age).toBe(65);
+    expect(extract('Age: sixty-five').age).toBe(65);
+  });
   it('Hinglish sentence with spoken numbers', () => {
     expect(extract('Mera naam Rahul Sharma hai, meri age teis saal hai, main Gurgaon Haryana mein rehta hoon, meri annual income teen lakh hai aur mujhe income certificate banwana hai')).toMatchObject({ name: 'Rahul Sharma', age: 23, city: 'Gurgaon', state: 'Haryana', annualIncome: 300000 });
   });
@@ -89,24 +93,67 @@ describe('corrections, undo, cancel', () => {
 describe('UPSC application preparation', () => {
   it('fills age and qualification from a mixed Hindi and English reply', () => {
     const c = chat('hi');
-    expect(c.say({ cmd: 'prepare', value: 'upsc_cse' })).toContain('नाम, उम्र, योग्यता, राज्य');
-    c.say('मेरा नाम श्रेष्ठ है मेरी उम्र 23 साल है मेरी qualification BTech CSE है मेरा address Karnataka, Bangalore है');
-    expect(c.msgs[0].card.rows.map((row) => row.value)).toEqual(['श्रेष्ठ', 23, 'B.Tech Computer Science', 'Karnataka', '']);
+    expect(c.say({ cmd: 'prepare', value: 'upsc_cse' })).toContain('नाम, उम्र, योग्यता, राज्य, कक्षा 10 का प्रतिशत, कक्षा 12 का प्रतिशत, स्नातक का प्रतिशत');
+    c.say('मेरा नाम श्रेष्ठ है मेरी उम्र 23 साल है मेरी qualification BTech CSE है मेरा address Karnataka, Bangalore है दसवीं में 87 प्रतिशत बारहवीं का प्रतिशत ९०.५ और स्नातक का प्रतिशत 82.25');
+    expect(c.msgs[0].card.rows.map((row) => row.value)).toEqual(['श्रेष्ठ', 23, 'B.Tech Computer Science', 'Karnataka', '87%', '90.5%', '82.25%', '']);
   });
   it('extracts name/age/qualification/state, screens eligibility, creates BOL-JOB id', () => {
     const c = chat(); expect(c.say('Mujhe UPSC ki government jobs ke baare mein batao')).toMatch(/SAMPLE information/);
     c.say(c.msgs[0].actions.find((action) => action.label === 'आवेदन'));
-    c.say('Mera naam Rahul Sharma hai, age 23 hai, qualification B.Tech Computer Science hai, Haryana se hoon aur IAS ke liye apply karna chahta hoon');
-    const card = c.msgs[0].card; expect(card.rows.map((r) => r.value)).toEqual(['Rahul Sharma', 23, 'B.Tech Computer Science', 'Haryana', '']); expect(card.note).toMatch(/demo criteria se milti hain/);
+    c.say('Mera naam Rahul Sharma hai, age 23 hai, qualification B.Tech Computer Science hai, Haryana se hoon aur IAS ke liye apply karna chahta hoon, Class 10 percentage 85, Class 12 percentage 91, graduation percentage 79');
+    const card = c.msgs[0].card; expect(card.rows.map((r) => r.value)).toEqual(['Rahul Sharma', 23, 'B.Tech Computer Science', 'Haryana', '85%', '91%', '79%', '']); expect(card.note).toMatch(/demo criteria se milti hain/);
     expect(c.say({ cmd: 'confirm' })).toMatch(/BOL-JOB-1001/); expect(c.say('x')).not.toMatch(/submitted/i);
   });
   it('shows and speaks each mismatch when reviewing an application', () => {
     const c = chat('hi');
-    c.say('यूपीएससी के लिए आवेदन करना है मेरा नाम रवि कुमार है मेरी उम्र 50 साल है मेरी योग्यता 12th pass है राज्य बिहार');
+    c.say('यूपीएससी के लिए आवेदन करना है मेरा नाम रवि कुमार है मेरी उम्र 50 साल है मेरी योग्यता 12th pass है राज्य बिहार, 10th percentage 77, 12th percentage 82, graduation percentage लागू नहीं');
     const { card, speak } = c.msgs[0];
     expect(card.note).toMatch(/उम्र \(50 साल\).*21–32 साल/);
     expect(card.note).toMatch(/योग्यता \(12th pass\).*स्नातक/);
     expect(speak).toContain(card.note);
+  });
+  it('asks for missing percentages, retries an invalid score and saves a spoken correction', () => {
+    const c = chat('en');
+    c.say({ cmd: 'prepare', value: 'job_rrb_ntpc' });
+    expect(c.say('Name Alex, age 23, qualification 12th pass, state Delhi, class 10 88%')).toMatch(/class 12 percentage/);
+    expect(c.say('105 percent')).toMatch(/class 12 percentage/);
+    expect(c.say('91.5 percent')).toMatch(/graduation percentage/);
+    c.say('not applicable');
+    expect(c.state.form?.stage).toBe('review');
+    c.say('change 10th percentage to 90');
+    c.say({ cmd: 'confirm' });
+    expect(listRequests()[0].fields).toMatchObject({ class10Percentage: 90, class12Percentage: 91.5, graduationPercentage: 'Not applicable' });
+  });
+  it.each([
+    'मेरे अंक है 70%', 'मेरे को 70 अंक मिले हैं', 'मेरे को ७० प्रतिशत मिले हैं',
+    'मुझे 70 marks मिले हैं', 'मेरे प्रतिशत अंक हैं 70', 'My marks are 70', 'I got 70 marks',
+  ])('accepts %s while asking for Class 12 marks', (text) => {
+    const c = chat('hi');
+    c.say({ cmd: 'prepare', value: 'job_rrb_ntpc' });
+    c.say('Name Alex, age 23, qualification 12th pass, state Delhi, class 10 88%');
+    c.say({ text, via: 'voice' });
+    expect(c.state.form.fields.class12Percentage).toBe(70);
+    expect(c.state.form.asking).toBe('graduationPercentage');
+  });
+  it('accepts marks in a batch and asks again for an incomplete or ambiguous score', () => {
+    const c = chat('hi');
+    c.say({ cmd: 'prepare', value: 'job_rrb_ntpc' });
+    c.say('Name Alex, age 23, qualification 12th pass, state Delhi, class 10 marks 88.5, कक्षा 12 में मेरे को 70 अंक मिले हैं');
+    expect(c.state.form.fields).toMatchObject({ class10Percentage: 88.5, class12Percentage: 70 });
+    for (const text of ['प्रतिशत', 'I got 105 marks', '70 out of 80']) {
+      c.say({ text, via: 'voice' });
+      expect(c.state.form.asking).toBe('graduationPercentage');
+      expect(c.state.form.fields.graduationPercentage).toBeUndefined();
+    }
+  });
+  it('lets a previously saved job application be edited without requiring new fields', () => {
+    const rec = createRequest({ prefix: 'JOB', title: 'UPSC', formId: 'upsc_cse', fields: { name: 'Alex', age: 24, qualification: 'Graduate', state: 'Delhi' } });
+    const c = chat('en');
+    c.say({ cmd: 'update_request', value: rec.id });
+    c.say('name');
+    c.say('Alex Sharma');
+    c.say({ cmd: 'confirm' });
+    expect(listRequests()[0].fields.name).toBe('Alex Sharma');
   });
 });
 describe('privacy', () => {

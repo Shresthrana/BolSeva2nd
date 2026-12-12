@@ -19,7 +19,7 @@ const SERVICES = [
   { id: 'complaint', title: 'Shikayat Darj Karein', sub: 'Complaint Registration' },
 ];
 const SCHEME_CATEGORIES = { pmkisan: 'Farmer Schemes', pension: 'Senior Citizen Schemes', sukanya: 'Girl Child Schemes', awas: 'Housing Schemes' };
-const EXAMPLES = ['Which schemes am I eligible for?', 'PM Kisan ke liye registration kaise karein?', 'Meri PM Kisan ki payment kab aayegi?', 'मुझे इनकम सर्टिफिकेट बनवाना है', 'Meri bike chori ho gayi', 'Can you hear me?'];
+const EXAMPLES = ['Which schemes am I eligible for?', 'PM Kisan ke liye registration kaise karein?', 'Meri PM Kisan ki payment kab aayegi?', 'कौन-सी सरकारी सेवाएँ उपलब्ध हैं?', 'मुझे इनकम सर्टिफिकेट बनवाना है', 'Meri bike chori ho gayi', 'Can you hear me?'];
 const WELCOME = { who: 'bot', text: 'Namaste! Main BolSeva hoon. Mic dabakar boliye, ya neeche likhiye. Jaise: "Meri PM Kisan ki payment kab aayegi?"' };
 // Separate, specific messages for each kind of microphone problem: [Roman Hindi, English, Devanagari]
 const MICERR = {

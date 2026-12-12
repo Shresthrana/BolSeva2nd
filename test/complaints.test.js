@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { chat } from './helpers.js';
-import { classifyPolice, isEmergency, route, searchCatalog } from '../src/forms.js';
+import { classifyPolice, extractDate, isEmergency, route, searchCatalog } from '../src/forms.js';
 import { listRequests } from '../src/apps.js';
 beforeEach(() => localStorage.clear());
 
@@ -8,11 +8,19 @@ describe('police complaint classification (Hindi, Hinglish, English)', () => {
   it.each([
     ['चोरी', 'theft'], ['डकैती', 'theft'], ['उत्पीड़', 'harassment'], ['उत्पीड़न', 'harassment'],
     ['छेड़छाड़', 'harassment'], ['छेड़ छाड़', 'harassment'], ['हमला', 'attack'], ['मारपीट', 'assault'], ['मार पीट', 'assault'],
+    ['थेफ्ट', 'theft'], ['हैरसमेंट', 'harassment'], ['अटैक', 'attack'], ['असॉल्ट', 'assault'],
   ])('recognizes %s from speech and in complaint search', (word, category) => {
     const transcript = `मेरे साथ ${word} हुई, पुलिस शिकायत करनी है`;
     expect(classifyPolice(transcript)?.id).toBe(category);
     expect(route(transcript)).toBe('police_complaint');
     expect(searchCatalog(word).map((result) => result.value)).toContain(`complaint:${category}`);
+  });
+  it.each([['थेफ्ट', 'Theft', 'collect'], ['हैरसमेंट', 'Harassment', 'collect'], ['अटैक', 'Attack', 'safety'], ['असॉल्ट', 'Assault', 'safety']])('accepts %s as the category of a complaint already in progress', (word, category, stage) => {
+    const c = chat('hi');
+    c.say('मुझे पुलिस शिकायत करनी है');
+    c.say({ text: word, via: 'voice' });
+    expect(c.state.form).toMatchObject({ complaintType: category, stage, fields: {} });
+    expect(c.state.form.fields.name).toBeUndefined();
   });
   it.each([['Mere ghar ke paas do logon ne mere saath maarpeet ki hai, mujhe police complaint karni hai', 'assault'], ['मेरे साथ मारपीट हुई है, पुलिस में शिकायत करनी है', 'assault'], ['Meri bike ki chori ho gayi, police complaint karni hai', 'theft'], ['They attacked me', 'attack'], ['They were harassing me', 'harassment']])('%s', (q, id) => expect(classifyPolice(q).id).toBe(id));
   it('detects emergencies', () => { expect(isEmergency('bachao mujhe')).toBe(true); expect(isEmergency('mujhe emergency hai')).toBe(true); expect(isEmergency('meri bike chori ho gayi')).toBe(false); });
@@ -34,6 +42,9 @@ describe('assault complaint flow', () => {
   it('can be cancelled; sensitive numbers refused', () => { const c = chat(); c.say(q); c.say('haan surakshit'); expect(c.say('mera aadhaar 1234 5678 9012')).toMatch(/na batayein/); c.say('cancel'); expect(listRequests().length).toBe(0); });
 });
 describe('theft complaints skip the safety question', () => {
+  it.each([['7th of March 2025', '2025-03-07'], ['March 7th, 2025', '2025-03-07'], ['31st February 2025', null]])('parses English incident date %s', (date, expected) => {
+    expect(extractDate(date)).toBe(expected);
+  });
   it('fills and saves only four details from a single Hindi voice turn', () => {
     const c = chat('hi');
     c.say({ text: 'मेरा नाम अमन है। कल सेक्टर 15 के बाज़ार में मेरा फोन चोरी हो गया। मुझे पुलिस शिकायत दर्ज करनी है।', via: 'voice' });

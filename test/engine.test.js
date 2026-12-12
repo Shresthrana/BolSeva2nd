@@ -5,6 +5,23 @@ import { listRequests } from '../src/apps.js';
 beforeEach(() => localStorage.clear());
 
 describe('Scenario A: PM-KISAN payment status', () => {
+  it('consistently starts registration when the request includes the word payment', () => {
+    const c = chat('en');
+    const text = 'I want to register for PM Kisan payment Yojana';
+    const reply = c.say({ text, via: 'voice' });
+    expect(reply).toMatch(/^Application for PM-KISAN\./);
+    expect(c.say({ text, via: 'voice' })).toBe(reply);
+    expect(c.state.form).toMatchObject({ id: 'scheme_pmkisan', fields: {} });
+    expect(c.state.form.fields.name).toBeUndefined();
+    expect(c.say('Check my PM Kisan payment status')).toMatch(/reference number/);
+  });
+  it('can switch from confirming a reference to PM-KISAN registration', () => {
+    const c = chat('en');
+    c.say('Check my PM Kisan payment status');
+    c.say('PM12345');
+    expect(c.state.stage).toBe('confirm');
+    expect(c.say('I want to register for PM Kisan payment Yojana')).toMatch(/^Application for PM-KISAN\./);
+  });
   for (const [name, utter] of [['Roman Hindi', 'Meri PM Kisan ki payment kab aayegi?'], ['Devanagari', 'मेरी पीएम किसान की पेमेंट कब आएगी?'], ['English', 'Check my PM Kisan payment status'], ['Hinglish', 'PM Kisan payment status check karo']]) {
     it(`${name}: asks reference, repeats it, confirms, shows status`, () => {
       const c = chat(); expect(c.say(utter)).toMatch(/reference number/i);
@@ -91,6 +108,10 @@ describe('Conversation intelligence', () => {
 });
 
 describe('Error recovery', () => {
+  it('asks the user to speak again when an English command is unrecognized', () => {
+    const c = chat('en');
+    expect(c.say('type of services')).toBe('I couldn’t understand. Please speak again.');
+  });
   it('unknown input explains what was heard and, the second time, offers selectable options', () => {
     const c = chat(); expect(c.say('blah blah xyz')).toMatch(/Maine suna: "blah blah xyz"/); expect(c.msgs[0].actions).toBeUndefined();
     c.say('qqq www'); expect(c.msgs[0].text).toMatch(/neeche se/i); expect(c.msgs[0].actions.length).toBe(4);

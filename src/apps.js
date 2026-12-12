@@ -29,8 +29,10 @@ function write(db) {
   try { localStorage.setItem(BACKUP_KEY, serialized); } catch { /* The primary copy was saved. */ }
   return true;
 }
-export const hasSensitive = (t = '') => /\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Za-z]{5}\d{4}[A-Za-z]\b|\botp\b[^a-z]{0,10}\d{4,8}|\b(?:password|passcode)\s*(?:is|:|=)\s*\S+/i.test(t);
-export const stripSensitive = (t = '') => t.replace(/\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Za-z]{5}\d{4}[A-Za-z]\b|\botp\b[^a-z]{0,10}\d{4,8}|\b(?:password|passcode)\s*(?:is|:|=)\s*\S+/gi, ' ');
+const SENSITIVE = /(?<!\p{Nd})[0-9०-९]{4}(?:[\s-]*[0-9०-९]{4}){2}(?!\p{Nd})|(?:aadhaar|aadhar|adhar|आधार)(?:\s+(?:number|no\.?|नंबर|संख्या))?[\s:=]+(?:(?:is|है)\s+)?[0-9०-९](?:[\s-]+[0-9०-९]){11}(?!\p{Nd})|\b[A-Za-z]{5}\d{4}[A-Za-z]\b|\botp\b[^a-z]{0,10}\d{4,8}|\b(?:password|passcode)\s*(?:is|:|=)\s*\S+/iu;
+const SENSITIVE_GLOBAL = new RegExp(SENSITIVE.source, 'giu');
+export const hasSensitive = (t = '') => SENSITIVE.test(t);
+export const stripSensitive = (t = '') => t.replace(SENSITIVE_GLOBAL, ' ');
 const mask = (v) => typeof v === 'string' ? stripSensitive(v).replace(/\b[6-9]\d{9}\b/g, (m) => 'XXXXXXXX' + m.slice(-2)) : v;
 export const redactTranscript = mask;
 const maskFields = (fields) => Object.fromEntries(Object.entries(fields || {}).map(([k, v]) => [k, mask(v)]));
