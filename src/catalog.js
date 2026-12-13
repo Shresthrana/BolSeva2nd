@@ -30,10 +30,15 @@ export function jobEligibility(job, { age, qualLevel }) {
     qualification: qualLevel == null ? null : qualLevel >= job.minQual,
   };
 }
+const GRADUATION_HI = 'ग्रेजुएशन|ग्रैजुएशन|ग्रेज्यूएशन|ग्रेजुवेशन|ग्रेजुएट';
+export const GRADUATION_NAMES = 'graduation|graduate|' + GRADUATION_HI + '|स्नातक डिग्री|स्नातक';
+export const GRADUATE_QUALIFICATION = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:graduat\w*|${GRADUATION_HI}|स्नातक)(?![\p{L}\p{M}])`, 'iu');
+export const POSTGRADUATE_QUALIFICATION = new RegExp(String.raw`post[ -]?graduat|पोस्ट[ -]*(?:${GRADUATION_HI})|स्नातकोत्तर|mba|m\.?\s?tech|m\.?\s?sc|\bm\.?\s?a\b`, 'iu');
+
 export function qualLevelOf(qualification = '') {
   const x = qualification.toLowerCase();
-  if (/post[ -]?graduat|mba|m\.?\s?tech|m\.?\s?sc|\bm\.?\s?a\b|स्नातकोत्तर/.test(x)) return 4;
-  if (/b\.?\s?tech|b\.?\s?sc|\bb\.?\s?a\b|b\.?\s?com|\bgraduat|\bb\.?\s?e\b|बी\.?\s?टेक|स्नातक/.test(x)) return 3;
+  if (POSTGRADUATE_QUALIFICATION.test(x)) return 4;
+  if (GRADUATE_QUALIFICATION.test(x) || /b\.?\s?tech|b\.?\s?sc|\bb\.?\s?a\b|b\.?\s?com|\bb\.?\s?e\b|बी\.?\s?टेक/.test(x)) return 3;
   if (/(?:^|\D)12(?:th)?(?:\D|$)|बारहवीं|twelfth/.test(x)) return 2;
   if (/(?:^|\D)10(?:th)?(?:\D|$)|दसवीं|tenth/.test(x)) return 1;
   if (/\b(?:[1-9](?:st|nd|rd|th)|eighth|primary school)\b|आठवीं|नौवीं|आठवी|नौवी/.test(x)) return 0;

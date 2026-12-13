@@ -4,6 +4,26 @@ import { extract, route, SERVICES, PORTALS } from '../src/forms.js';
 import { createRequest, listRequests, setStatus } from '../src/apps.js';
 beforeEach(() => localStorage.clear());
 
+it.each(['यह सही नहीं है', 'यह सही है, पर अभी कन्फ़र्म मत करो', 'Yes, but do not confirm yet', "It's correct, but don't submit yet"])('keeps an application in review when the user says %s', (text) => {
+  const c = chat('hi');
+  c.say({ cmd: 'prepare', value: 'scheme_pension' });
+  c.say('नाम सुष्मिता उम्र 60 राज्य कर्नाटक सालाना आमदनी 1 लाख');
+  c.say({ text, via: 'voice' });
+  expect(c.state.form?.stage).toBe('review');
+  expect(listRequests()).toHaveLength(0);
+});
+
+it.each(["it's correct", 'it’s correct', 'it is correct'])('confirms the application once when the user says %s', (text) => {
+  const c = chat('en');
+  c.say({ cmd: 'prepare', value: 'scheme_pension' });
+  c.say('Name Demo Person, age 75, state Karnataka, annual income 1 lakh');
+  expect(c.state.form?.stage).toBe('review');
+  c.say({ text, via: 'voice' });
+  expect(listRequests()[0].fields.name).toBe('Demo Person');
+  c.say({ text, via: 'voice' });
+  expect(listRequests()).toHaveLength(1);
+});
+
 describe('multi-field extraction from one sentence', () => {
   it('keeps the English tens and units together in spoken ages', () => {
     expect(extract('I am sixty five years old').age).toBe(65);
@@ -93,7 +113,7 @@ describe('corrections, undo, cancel', () => {
 describe('UPSC application preparation', () => {
   it('fills age and qualification from a mixed Hindi and English reply', () => {
     const c = chat('hi');
-    expect(c.say({ cmd: 'prepare', value: 'upsc_cse' })).toContain('नाम, उम्र, योग्यता, राज्य, कक्षा 10 का प्रतिशत, कक्षा 12 का प्रतिशत, स्नातक का प्रतिशत');
+    expect(c.say({ cmd: 'prepare', value: 'upsc_cse' })).toContain('नाम, उम्र, योग्यता, राज्य, कक्षा 10 का प्रतिशत, कक्षा 12 का प्रतिशत, ग्रेजुएशन (स्नातक) का प्रतिशत');
     c.say('मेरा नाम श्रेष्ठ है मेरी उम्र 23 साल है मेरी qualification BTech CSE है मेरा address Karnataka, Bangalore है दसवीं में 87 प्रतिशत बारहवीं का प्रतिशत ९०.५ और स्नातक का प्रतिशत 82.25');
     expect(c.msgs[0].card.rows.map((row) => row.value)).toEqual(['श्रेष्ठ', 23, 'B.Tech Computer Science', 'Karnataka', '87%', '90.5%', '82.25%', '']);
   });
@@ -145,6 +165,26 @@ describe('UPSC application preparation', () => {
       expect(c.state.form.asking).toBe('graduationPercentage');
       expect(c.state.form.fields.graduationPercentage).toBeUndefined();
     }
+  });
+  it.each([
+    'स्नातक के प्रतिशत अंक ७८.५', 'ग्रेजुएशन मार्क्स परसेंटेज है 78.5',
+    'स्नातक के प्राप्तांक 78.5', 'ग्रैजुएशन में मुझे 78.5 फ़ीसदी प्राप्त हुए',
+    'ग्रेज्यूएशन पर्सेंटेज 78.5', 'स्नातक अंक का प्रतिशत 78.5', 'graduation percentage 78.5',
+  ])('captures %s and shows the graduation score in Hindi at review', (text) => {
+    const c = chat('hi');
+    c.say({ cmd: 'prepare', value: 'job_sbi' });
+    c.say('नाम अमन उम्र 25 योग्यता B.Tech राज्य बिहार कक्षा 10 अंक 87 कक्षा 12 प्रतिशत 91');
+    expect(c.state.form?.asking).toBe('graduationPercentage');
+    c.say({ text, via: 'voice' });
+    expect(c.state.form?.fields.graduationPercentage).toBe(78.5);
+    expect(c.msgs[0].card?.rows).toContainEqual({ key: 'graduationPercentage', label: 'ग्रेजुएशन (स्नातक) का प्रतिशत', value: '78.5%' });
+  });
+  it.each(['Graduation', 'ग्रेजुएशन', 'स्नातक'])('treats %s as the same graduate qualification for job eligibility', (qualification) => {
+    const c = chat('hi');
+    c.say('सरकारी नौकरी चाहिए');
+    expect(extract(`मेरी योग्यता ${qualification} है`).qualification).toBe('Graduate');
+    c.say({ text: `मेरी योग्यता ${qualification} है उम्र 25 साल`, via: 'voice' });
+    expect(c.msgs[0].actions?.map((action) => action.value)).toContain('job:info:upsc_cse');
   });
   it('lets a previously saved job application be edited without requiring new fields', () => {
     const rec = createRequest({ prefix: 'JOB', title: 'UPSC', formId: 'upsc_cse', fields: { name: 'Alex', age: 24, qualification: 'Graduate', state: 'Delhi' } });

@@ -28,6 +28,16 @@ docker compose up --build
 
 Open [localhost:3000](http://localhost:3000). To stop a detached service, run `docker compose down`.
 
+## Optional Gemini fallback
+
+1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
+2. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` there. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`. Keep `.env` local and outside Git.
+3. Restart `npm run dev` or use `docker compose up -d --build`. Open [localhost:3000](http://localhost:3000) and enable **Use Gemini when needed**. The toggle starts off each time you reload.
+
+BolSeva tries its local rules first. Gemini can suggest a supported service or extract missing fields from a difficult message. The app checks suggestions against the message and form rules. The existing review and confirmation step still controls saving.
+
+Use fictional details. The fallback sends the current text and form context to Google. It sends no audio or prior application data and skips detected sensitive identifiers and police complaints. The app works without the key or if Gemini is unavailable. Gemini runs through Vite's local middleware in development and in `npm run preview` after `npm run build`. A static deployment uses only the local rules unless it has a separate backend integration.
+
 ## Supported services
 
 | Section | Categories |

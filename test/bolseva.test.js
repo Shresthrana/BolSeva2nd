@@ -41,6 +41,50 @@ describe('Government Jobs eligibility feedback', () => {
     expect(c.msgs[0].actions.map(({ value }) => value)).toContain('job:info:upsc_cse');
     expect(c.msgs[0].actions.map(({ value }) => value)).not.toContain('job:info:defence');
   });
+
+  it('explains both exclusions from the last search and leaves both info cards accessible', () => {
+    const c = chat('en');
+    c.say('government jobs');
+    c.say('Qualification B.Tech, age 26');
+    const reply = c.say({ text: 'Why are police and defence not there in the options?', via: 'voice' });
+    expect(reply).toMatch(/Police recruitment.*18–25.*26.*outside/);
+    expect(reply).toMatch(/Defence recruitment.*17–23.*26.*outside/);
+    expect(c.msgs[0].speak).toMatch(/18 to 25[\s\S]*17 to 23/);
+    expect(c.msgs[0].actions.map((action) => action.value)).toEqual(['job:info:police', 'job:info:defence']);
+    expect(listRequests()).toHaveLength(0);
+  });
+
+  it.each([
+    ['hi', 'मुझे पुलिस में आवेदन करना है', 'job_police', '18–25', 25, 26],
+    ['hi', 'मुझे डिफेंस के लिए अप्लाई करना है', 'job_defence', '17–23', 23, 16],
+    ['en', 'I want to apply for police', 'job_police', '18–25', 18, 17],
+    ['en', 'I want to apply for defence', 'job_defence', '17–23', 23, 24],
+  ])('only gives age criteria at review for an out-of-range age in %s, for %s', (lang, text, formId, ageRange, validAge, invalidAge) => {
+    const c = chat(lang);
+    c.say('government jobs');
+    c.say('qualification B.Tech, age 26');
+    const response = c.say({ text, via: 'voice' });
+    expect(response).not.toContain(ageRange);
+    expect(c.state.form).toMatchObject({ id: formId, stage: 'collect' });
+    expect(c.state.form.fields.age).toBeUndefined();
+    expect(c.say(`Age ${invalidAge}`)).not.toContain(ageRange);
+    c.say('Name Demo Person, qualification B.Tech, state Delhi, Class 10 percentage 82, Class 12 percentage 91, graduation percentage 78');
+    expect(c.msgs[0].card.note).toContain(ageRange);
+    expect(c.msgs[0].speak).toContain(ageRange.replace('–', lang === 'hi' ? ' से ' : ' to '));
+    c.say(`Change age to ${validAge}`);
+    expect(c.msgs[0].card.note).toBe('');
+    expect(c.msgs[0].speak).not.toContain(ageRange.replace('–', lang === 'hi' ? ' से ' : ' to '));
+  });
+
+  it('offers a choice when asked to apply for both recruitments', () => {
+    const c = chat('en');
+    expect(c.say('I want to apply for police and defence')).toContain('Choose a recruitment');
+    expect(c.state.form).toBeNull();
+    expect(c.msgs[0].actions.map((action) => action.value)).toEqual(['job_police', 'job_defence']);
+    c.say(c.msgs[0].actions[1]);
+    expect(c.state.form?.id).toBe('job_defence');
+    expect(c.msgs[0].text).not.toContain('17–23');
+  });
 });
 
 describe('scheme eligibility occupation replies', () => {

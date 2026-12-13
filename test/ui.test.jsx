@@ -43,6 +43,57 @@ describe('homepage', () => {
 });
 
 describe('text input drives the same engine', () => {
+  it('uses the optional Gemini fallback for a difficult dictated reply and saves only after confirmation', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url, options = {}) => ({
+      ok: true,
+      json: async () => options.method === 'POST' ? {
+        certainty: 'clear', service: 'none', fields: [
+          { field: 'name', value: 'Sushmita', quote: 'call me Sushmita' },
+          { field: 'age', value: '65', quote: 'sixty-five' },
+          { field: 'annualIncome', value: '100000', quote: 'one lakh' },
+        ],
+      } : { enabled: true },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      render(<App />);
+      const toggle = await screen.findByRole('checkbox', { name: 'Use Gemini' });
+      expect(toggle.checked).toBe(false);
+      fireEvent.click(toggle);
+      send('I want to apply for Old Age Pension');
+      await see(/Application for Old Age Pension/);
+      send('State Karnataka');
+      await see(/What is your name/);
+      expect(fetchMock.mock.calls.filter(([, opt]) => opt?.method === 'POST')).toHaveLength(0);
+      send('People at home call me Sushmita. I turned sixty-five last month and we bring in one lakh a year.');
+      const review = within(await screen.findByTestId('form-review'));
+      expect(review.getByText('Sushmita')).toBeTruthy();
+      expect(review.getByText('65')).toBeTruthy();
+      expect(listRequests()).toHaveLength(0);
+      fireEvent.click(await screen.findByRole('button', { name: 'Yes, confirm' }));
+      await screen.findByTestId('ticket-card');
+      expect(listRequests()[0].fields).toMatchObject({ name: 'Sushmita', age: 65, state: 'Karnataka' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it.each([
+    'My name is Sushmita. I’m 65 years old. I live in Karnataka. My annual income is ₹1 lakh.',
+    'Sushmita.\nAge: 65\nState: Karnataka\nAnnual income: 1 lakh',
+  ])('keeps and saves the name from dictation inserted in the message box: %s', async (transcript) => {
+    render(<App />);
+    send('I want to apply for Old Age Pension');
+    await see(/Application for Old Age Pension/);
+    fireEvent.change(box(), { target: { value: transcript } });
+    expect(box().value).toBe(transcript);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    const review = within(await screen.findByTestId('form-review'));
+    for (const value of ['Sushmita', '65', 'Karnataka', 'Rs. 1,00,000']) expect(review.getByText(value)).toBeTruthy();
+    expect(listRequests()).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, confirm' }));
+    await screen.findByTestId('ticket-card');
+    expect(listRequests()[0].fields.name).toBe('Sushmita');
+  });
   it('Send button: PM-KISAN status end-to-end with the Confirm button', async () => {
     render(<App />);
     send('Meri PM Kisan ki payment kab aayegi?'); await see(/Zaroor! Kripya apna application reference number/);

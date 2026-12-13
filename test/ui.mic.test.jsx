@@ -18,6 +18,20 @@ afterEach(() => { cleanup(); delete window.SpeechRecognition; });
 const startMic = () => { render(<App />); fireEvent.click(screen.getByRole('checkbox', { name: /Jawab ke baad mic/ })); /* auto-listen off */ fireEvent.click(screen.getByLabelText('Bolkar Shuru Karein')); };
 
 describe('microphone', () => {
+  it('saves the pension review when the user says यह सही है', async () => {
+    startMic();
+    act(() => sessions.at(-1).say('मुझे वृद्धावस्था पेंशन के लिए आवेदन करना है'));
+    await screen.findByText(/वृद्धावस्था पेंशन का आवेदन/);
+    fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+    act(() => sessions.at(-1).say('नाम सुष्मिता उम्र 60 राज्य कर्नाटक सालाना आमदनी 1 लाख'));
+    await screen.findByTestId('form-review');
+    fireEvent.click(await screen.findByLabelText('Bolkar Shuru Karein'));
+    act(() => sessions.at(-1).say('यह सही है'));
+    await screen.findByTestId('ticket-card');
+    const { listRequests } = await import('../src/apps.js');
+    expect(listRequests()).toHaveLength(1);
+    expect(listRequests()[0].fields).toMatchObject({ name: 'सुष्मिता', age: 60 });
+  });
   it('splits the screenshot transcript into name, age, state and income', async () => {
     startMic();
     act(() => sessions.at(-1).say('I want to apply for Old Age Pension'));

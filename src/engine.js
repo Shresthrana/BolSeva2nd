@@ -230,13 +230,15 @@ export function handle(s, inp, l = 'hl') {
     return { state: s, msgs: [msg(warning)], expects: !!(s.form || s.flow) };
   }
   if (inp.alts?.some(hasSensitive)) inp = { ...inp, alts: inp.alts.filter((text) => !hasSensitive(text)) };
-  const tracking = applicationTurn(s, inp, l);
-  if (tracking) return { ...tracking, state: { ...tracking.state, meta: { last: tracking.msgs, unk: 0 } }, expects: tracking.expects ?? !!tracking.state.flow };
   const meta = s.meta || { last: [], unk: 0 };
+  const tracking = applicationTurn(s, inp, l);
+  if (tracking) return { ...tracking, state: { ...tracking.state, meta: { last: tracking.msgs, unk: 0, jobProfile: meta.jobProfile } }, expects: tracking.expects ?? !!tracking.state.flow };
   if (inp.cmd === 'track') inp = { ...inp, cmd: 'start', kind: 'status', text: '' };
   let form = s.form || null, f = null;
   const n = inp.text ? norm(inp.text) : '';
   const explicitService = !inp.cmd && n ? Forms.route(inp.text) : null;
+  const recruitment = !inp.cmd && n && !['emergency', 'police_complaint'].includes(explicitService)
+    && !(form && Forms.isEditTurn(form, inp.text)) ? Forms.recruitmentHelp(inp.text, l, meta.jobProfile, form) : null;
   // Keep specific deterministic routes in control. Semantic results can refine broad menus.
   const broadRoute = !explicitService || ['scheme:menu', 'scheme_screen', 'job_search', 'svc:menu'].includes(explicitService);
   const semanticService = !form && !s.flow && !inp.cmd && n && broadRoute && matchSemanticIntent(inp.text, meta.seniorContext);
@@ -248,7 +250,8 @@ export function handle(s, inp, l = 'hl') {
     ? applicationFromContext(meta.last, n, inp.text, explicitService) : null;
   const service = contextualApplication || semanticService || explicitService || alternateService;
   const namedLookup = service && Forms.isNamedLookup(inp.text, service);
-  if (inp.cmd === 'start' && ['complaint', 'schemes', 'discover'].includes(inp.kind)) { Forms.saveDraft(form); f = Forms.begin(({ complaint: 'complaint:menu', schemes: 'scheme:menu', discover: 'scheme_screen' })[inp.kind], '', l); }
+  if (recruitment) { if (form && recruitment.form !== form) Forms.saveDraft(form); f = recruitment; }
+  else if (inp.cmd === 'start' && ['complaint', 'schemes', 'discover'].includes(inp.kind)) { Forms.saveDraft(form); f = Forms.begin(({ complaint: 'complaint:menu', schemes: 'scheme:menu', discover: 'scheme_screen' })[inp.kind], '', l); }
   else if (inp.cmd === 'resume_request' || inp.cmd === 'update_request') { const rec = findRequest(inp.value); if (form) Forms.saveDraft(form); f = rec ? Forms.resume(rec, l, inp.cmd === 'update_request') : null; }
   else if (inp.cmd === 'prepare' && inp.value) { Forms.saveDraft(form); f = Forms.begin(inp.value, '', l); }
   else if (inp.cmd === 'start') { Forms.saveDraft(form); form = null; if (inp.kind === 'apply') f = Forms.begin('svc:menu', '', l); }
@@ -262,8 +265,8 @@ export function handle(s, inp, l = 'hl') {
     else f = Forms.step(form, inp, l);
   } else if (form) f = Forms.step(form, inp, l);
   else if (!inp.cmd && (s.stage !== 'confirm' || namedLookup || explicitService?.startsWith('scheme_'))) { if (service) f = Forms.begin(service, inp.text, l, false, meta.seniorContext); else if (detectIntent(n)?.intent === 'complaint') f = Forms.begin('complaint:menu', '', l); else if (detectIntent(n)?.intent === 'apply' || Forms.isCreateRequest(inp.text || '')) f = Forms.begin('svc:menu', '', l); }
-  if (f) return { state: { ...fresh(), form: f.form, meta: { last: f.msgs, unk: 0, seniorContext: f.seniorContext } }, msgs: f.msgs, expects: !!f.form };
+  if (f) return { state: { ...fresh(), form: f.form, meta: { last: f.msgs, unk: 0, seniorContext: f.seniorContext, jobProfile: f.jobProfile ?? meta.jobProfile } }, msgs: f.msgs, expects: !!f.form };
   const r = core({ ...s, form: null, meta }, inp, l);
-  const next = { last: r.keep ? meta.last : r.msgs.length ? r.msgs : meta.last, unk: r.unknown ? meta.unk + 1 : 0 };
+  const next = { last: r.keep ? meta.last : r.msgs.length ? r.msgs : meta.last, unk: r.unknown ? meta.unk + 1 : 0, jobProfile: meta.jobProfile };
   return { ...r, state: { ...r.state, meta: next }, expects: !!(r.state.flow || r.state.form) };
 }

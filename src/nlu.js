@@ -168,7 +168,9 @@ const onlyYesNo = (raw) => { const t = norm(raw).split(' '); return t.every((x) 
 const strip = (raw, set) => clean(raw).split(' ').filter((w) => w && !set.has(w)).join(' ');
 export function parseName(raw) {
   if (onlyYesNo(raw)) return null;
-  const s = raw.trim().replace(/[,.।!?]+$/u, '').split(/\s+/).filter((word) => !NAME_FILL.has(clean(word))).join(' ');
+  const answer = raw.trim().replace(/^(?:i['’]m|this is|call me|people call me)\s+/iu, '');
+  if (/\b(?:calls? me|known as|go by|turned|earn|works? as|live in|years? old|looking for)\b/iu.test(answer)) return null;
+  const s = answer.replace(/[,.।!?]+$/u, '').split(/\s+/).filter((word) => !NAME_FILL.has(clean(word))).join(' ');
   return s.length >= 2 && /\p{L}/u.test(s) && !/\p{Nd}/u.test(s) ? s : null;
 }
 export function parsePlace(raw, n = norm(raw), allowNone = false) {

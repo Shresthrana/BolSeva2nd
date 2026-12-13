@@ -2,7 +2,7 @@
 import { prep, parseIncome, parseName } from './nlu.js';
 import { createRequest, updateRequest, findRequest, listRequests, hasSensitive, stripSensitive } from './apps.js';
 import { SCHEMES } from './data.js';
-import { JOBS, SCHEME_GUIDANCE, SCHEME_PORTAL, RULES, OCC, searchJobs, jobEligibility, qualLevelOf } from './catalog.js';
+import { JOBS, SCHEME_GUIDANCE, SCHEME_PORTAL, RULES, OCC, searchJobs, jobEligibility, qualLevelOf, GRADUATION_NAMES, GRADUATE_QUALIFICATION, POSTGRADUATE_QUALIFICATION } from './catalog.js';
 import { statedNumericAge } from './semantic.js';
 const ALL = SCHEMES;
 
@@ -10,7 +10,7 @@ export const PORTALS = { uidai: 'https://uidai.gov.in/', upsc: 'https://upsc.gov
 const STATE_NAMES = { haryana: 'Haryana', हरियाणा: 'Haryana', punjab: 'Punjab', पंजाब: 'Punjab', delhi: 'Delhi', दिल्ली: 'Delhi', rajasthan: 'Rajasthan', राजस्थान: 'Rajasthan', 'uttar pradesh': 'Uttar Pradesh', 'उत्तर प्रदेश': 'Uttar Pradesh', bihar: 'Bihar', बिहार: 'Bihar', maharashtra: 'Maharashtra', महाराष्ट्र: 'Maharashtra', gujarat: 'Gujarat', गुजरात: 'Gujarat', 'madhya pradesh': 'Madhya Pradesh' };
 Object.assign(STATE_NAMES, { karnataka: 'Karnataka', कर्नाटक: 'Karnataka' });
 const CITY_STATE = { gurgaon: 'Haryana', gurugram: 'Haryana', hisar: 'Haryana', karnal: 'Haryana', panipat: 'Haryana', ludhiana: 'Punjab', jaipur: 'Rajasthan', lucknow: 'Uttar Pradesh', patna: 'Bihar', pune: 'Maharashtra', bangalore: 'Karnataka', bengaluru: 'Karnataka', बेंगलुरु: 'Karnataka' };
-const QUALS = [[/b\.?\s?tech|b\.?\s?e\b|बी\.?\s?टेक/i, 'B.Tech'], [/b\.?\s?sc|bsc/i, 'B.Sc'], [/\bb\.?\s?a\b/i, 'B.A.'], [/b\.?\s?com/i, 'B.Com'], [/post[ -]?graduat|स्नातकोत्तर|mba|m\.?\s?tech|m\.?\s?sc|\bm\.?\s?a\b/i, 'Post-graduate'], [/\bgraduat\w*|स्नातक/i, 'Graduate'], [/12th|बारहवीं|twelfth/i, '12th pass'], [/10th|दसवीं|tenth/i, '10th pass']];
+const QUALS = [[/b\.?\s?tech|b\.?\s?e\b|बी\.?\s?टेक/i, 'B.Tech'], [/b\.?\s?sc|bsc/i, 'B.Sc'], [/\bb\.?\s?a\b/i, 'B.A.'], [/b\.?\s?com/i, 'B.Com'], [POSTGRADUATE_QUALIFICATION, 'Post-graduate'], [GRADUATE_QUALIFICATION, 'Graduate'], [/12th|बारहवीं|twelfth/i, '12th pass'], [/10th|दसवीं|tenth/i, '10th pass']];
 const STREAMS = [[/computer science|cse|कंप्यूटर साइंस/i, 'Computer Science'], [/mechanical/i, 'Mechanical'], [/civil/i, 'Civil'], [/electrical/i, 'Electrical'], [/commerce/i, 'Commerce'], [/arts/i, 'Arts']];
 const stateOf = (t) => { const p = prep(t); for (const [k, v] of Object.entries(STATE_NAMES)) if (hasKw(p, [k])) return v; return null; };
 
@@ -18,15 +18,17 @@ const stateOf = (t) => { const p = prep(t); for (const [k, v] of Object.entries(
 const PERCENTAGE_FIELDS = {
   class10Percentage: /^(?:(?:class\s+|कक्षा\s+)?(?:10(?:th|वीं|वी)?|१०(?:वीं|वी)?|दसवीं|दसवी|tenth))$/iu,
   class12Percentage: /^(?:(?:class\s+|कक्षा\s+)?(?:12(?:th|वीं|वी)?|१२(?:वीं|वी)?|बारहवीं|बारहवी|twelfth))$/iu,
-  graduationPercentage: /^(?:graduation|graduate|ग्रेजुएशन|स्नातक)$/iu,
+  graduationPercentage: new RegExp('^(?:' + GRADUATION_NAMES + ')$', 'iu'),
 };
-const PERCENTAGE_UNIT = 'percentage marks|प्रतिशत अंक|percentage|percent|प्रतिशत|परसेंट|फीसदी|marks?|मार्क्स|मार्क|अंक';
+const PERCENT_WORD = 'percentage|percent|प्रतिशत|परसेंटेज|पर्सेंटेज|परसेंट|पर्सेंट|फ़ीसदी|फीसदी';
+const MARKS_WORD = 'marks?|मार्क्स|मार्क|प्राप्तांक|अंक';
+const PERCENTAGE_UNIT = String.raw`(?:${PERCENT_WORD})(?:\s+(?:${MARKS_WORD}))?|(?:${MARKS_WORD})(?:\s+(?:(?:का|की|के)\s+)?(?:${PERCENT_WORD}))?`;
 const PERCENTAGE_PREFIX = String.raw`(?:(?:में|mein|me)\s+)?(?:(?:i(?:\s+have)?\s+(?:got|scored|received)|my|मेरे को|मुझे|मेरे|मेरा|मेरी|mere ko|mujhe|mere|mera|meri)\s+)?(?:(?:${PERCENTAGE_UNIT})(?=\s|[:=])\s*[:=]?\s*)?(?:(?:is|are|was|were|हैं|है|थे|hain|hai|the)\s+)?`;
 const EDUCATION_LEVELS = Object.values(PERCENTAGE_FIELDS).map((re) => re.source.slice(1, -1)).join('|');
 const PERCENTAGE_LABEL = String.raw`(?:${EDUCATION_LEVELS})(?:\s+(?:(?:का|की|के|ka|ki|ke)\s+)?(?:${PERCENTAGE_UNIT})(?=\s|[:=])|(?=\s+${PERCENTAGE_PREFIX}[+-]?\p{Nd}))`;
 const PERCENTAGE_LABEL_SUFFIX = new RegExp(String.raw`\s+(?:(?:का|की|के|ka|ki|ke)\s+)?(?:${PERCENTAGE_UNIT})$`, 'iu');
 const SPOKEN_PERCENTAGE = new RegExp(
-  String.raw`^${PERCENTAGE_PREFIX}(\d+(?:\.\d+)?)\s*%?(?:\s*(?:${PERCENTAGE_UNIT}))?(?:\s+(?:मिले|मिला|मिली|mile|mila|mili)(?:\s+(?:हैं|है|थे|hain|hai|the))?)?$`,
+  String.raw`^${PERCENTAGE_PREFIX}(\d+(?:\.\d+)?)\s*%?(?:\s*(?:${PERCENTAGE_UNIT}))?(?:\s+(?:मिले|मिला|मिली|mile|mila|mili|प्राप्त हुए|प्राप्त हुआ)(?:\s+(?:हैं|है|थे|hain|hai|the))?)?$`,
   'iu',
 );
 const scoreField = (label) => {
@@ -75,12 +77,22 @@ const AGE_TOKEN = String.raw`((?:(?:twenty|thirty|forty|fifty|sixty|seventy|eigh
 const LABELED_AGE = new RegExp(String.raw`(?<![a-z])(?:aged?|umar|उम्र|आयु)(?![a-z])\s*[:=]?\s*(?:(?:is|hai|है)\s+)?${AGE_TOKEN}`, 'iu');
 const AGE_IN_YEARS = new RegExp(String.raw`(?:^|\s)${AGE_TOKEN}\s+(?:saal|sal|साल|years?|वर्ष)(?=\s|[.।,;!?]|$)`, 'iu');
 
+function nameClause(raw) {
+  const text = raw.replace(/^(?:is|hai|है)(?:\s*[:=]\s*|\s+)/iu, '')
+    .split(/[,।;!?\r\n]|\s+(?:is|hai|है|hoon|hun|and|aur|और|main|मैं)(?=\s|[,.।;!?]|$)/iu)[0].trim();
+  for (const stop of text.matchAll(/\.(?=\s|$)/gu)) {
+    const prefix = text.slice(0, stop.index + 1);
+    if (!/(?:^|\s)(?:\p{L}|mr|mrs|ms|dr)\.$/iu.test(prefix)) return prefix.slice(0, -1).trim();
+  }
+  return text;
+}
+
 // Pulls every field it can out of one sentence. Never guesses: a field is only returned if the sentence says it.
 export function extract(raw) {
   const text = stripSensitive(raw), f = {};
   const clauses = detailClauses(text);
   const nameIndex = clauses.findIndex(([label]) => /^(?:name|naam|नाम)$/i.test(label));
-  const named = clauses[nameIndex]?.[1].split(/[,।;]|\s+(?:is|hai|है|hoon|hun|and|aur|और|main|मैं)(?=\s|[,.।;!?]|$)/i)[0];
+  const named = nameIndex >= 0 ? nameClause(clauses[nameIndex][1]) : undefined;
   // In a batch, speech recognition can omit the age label between the name and state or income.
   const nextLabel = clauses[nameIndex + 1]?.[0] || '';
   const compact = /^(?:state|rajya|राज्य)$|(?:income|aamdani|आमदनी|आय|कमाई)$/i.test(nextLabel)
@@ -254,7 +266,7 @@ const ASK = { district: ['Which district?','Kaun sa zila?','कौन सा ज
 Object.assign(LABEL, {
   class10Percentage: ['Class 10 percentage', 'Dasvi ka percentage', 'कक्षा 10 का प्रतिशत'],
   class12Percentage: ['Class 12 percentage', 'Barahvi ka percentage', 'कक्षा 12 का प्रतिशत'],
-  graduationPercentage: ['Graduation percentage', 'Graduation ka percentage', 'स्नातक का प्रतिशत'],
+  graduationPercentage: ['Graduation percentage', 'Graduation ka percentage', 'ग्रेजुएशन (स्नातक) का प्रतिशत'],
 });
 const lab = (k, l) => LABEL[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1];
 const percentageGuidance = (l) => L(l, '0 se 100 tak batayein. Agar padhai poori nahi ki hai to “not applicable” boliye.', 'Give a value from 0 to 100, or say “not applicable” if you did not complete that level.', '0 से 100 के बीच बताइए। अगर यह पढ़ाई पूरी नहीं की है, तो “लागू नहीं” बोलिए।');
@@ -263,6 +275,12 @@ const ask = (k, l) => k in PERCENTAGE_FIELDS
   : ASK[k][l === 'en' ? 0 : l === 'hi' ? 2 : 1];
 const KEYS = { incidentLocation: /incident location|ghatna ki jagah|घटना की जगह|जगह|स्थान/i, incidentDate: /incident date|tareekh|तारीख|दिनांक/i, incidentDescription: /incident description|ghatna ka vivaran|घटना का विवरण|विवरण/i, name: /naam|name|नाम/i, address: /address|pata|पता/i, annualIncome: /income|aamdani|आमदनी/i, age: /age|umar|उम्र/i, newAddress: /address|pata|पता/i, state: /state|rajya|राज्य/i, qualification: /qualification|yogyata|योग्यता/i };
 const EDIT_WORDS = ['edit', 'update', 'change', 'galat', 'wrong', 'badlo', 'badal', 'sudhar', 'बदलो', 'बदलें', 'बदलना', 'बदलकर', 'गलत', 'सुधारो', 'सुधारें', 'ठीक करो', 'अपडेट', 'एडिट'];
+const REVIEW_AGREEMENTS = new Set([
+  'यह सही है', 'ये सही है', 'सही है', 'हाँ यह सही है', 'हाँ सही है', 'यह ठीक है', 'ठीक है',
+  'yeh sahi hai', 'ye sahi hai', 'sahi hai', 'haan yeh sahi hai', 'haan sahi hai', 'theek hai',
+  'this is correct', 'that is correct', "that's correct", 'that’s correct', 'yes that is correct', 'yes this is correct',
+  'it is correct', "it's correct", 'it’s correct',
+].map(prep));
 const isCorrection = (text) => hasKw(prep(text), EDIT_WORDS);
 export const isEditTurn = (s, text) => ['chooseEdit', 'editValue', 'complaintCategory', 'safety'].includes(s.stage) || (['collect', 'review'].includes(s.stage) && isCorrection(text));
 
@@ -371,6 +389,17 @@ export function route(raw) {
   return null;
 }
 const missing = (s) => SERVICES[s.id].fields.filter((k) => !SERVICES[s.id].optional?.includes(k) && !(s.existingApplication && k in PERCENTAGE_FIELDS) && s.fields[k] == null && (!SERVICES[s.id].when?.[k] || SERVICES[s.id].when[k](s.fields)));
+export const missingFormFields = (form) => form?.stage === 'collect' ? missing(form) : [];
+export function fillSuggestedFields(form, suggestions, l) {
+  const entries = missingFormFields(form).filter((key) => suggestions[key] != null && validValue(form.id, key, suggestions[key]));
+  if (!entries.length) return null;
+  return nextAsk({
+    ...form,
+    fields: { ...form.fields, ...Object.fromEntries(entries.map((key) => [key, suggestions[key]])) },
+    history: [...form.history, ...entries],
+    batchPrompt: false,
+  }, l);
+}
 const m = (text, extra = {}) => ({ text, ...extra });
 
 const qualificationName = (min, l) => (l === 'hi'
@@ -380,6 +409,63 @@ const verifyCriteria = (l) => L(l,
   'Yeh demo criteria hain. Asli yogyata aur chhoot ke liye official notification dekhein.',
   'Check the official notice for the actual criteria and any relaxations.',
   'ये डेमो मानदंड हैं। वास्तविक पात्रता और छूट के लिए आधिकारिक अधिसूचना देखें।');
+
+const RECRUITMENT_JOBS = JOBS.filter((job) => ['police', 'defence'].includes(job.id));
+const recruitmentName = (job, l) => L(l, job.cat + ' bharti', job.cat + ' recruitment', JOB_SPEECH_NAMES[job.id]);
+const speakRecruitment = (text, l) => text.replace(/(?<=\d)–(?=\d)/g, L(l, ' se ', ' to ', ' से '));
+const recruitmentMessage = (text, l, actions) => m(text, {
+  speak: speakRecruitment(text, l), actions,
+});
+
+function recruitmentCriteria(job, profile, l) {
+  const range = job.minAge + '–' + job.maxAge;
+  const minimum = qualificationName(job.minQual, l);
+  const { age, qualification } = profile;
+  const match = jobEligibility(job, { age, qualLevel: qualLevelOf(qualification) });
+  const name = recruitmentName(job, l);
+  const criteria = L(l,
+    name + ' ke demo mein umar ' + range + ' saal aur kam se kam ' + minimum + ' chahiye.',
+    'For ' + name + ', the demo age range is ' + range + ' and the minimum qualification is ' + minimum + '.',
+    name + ' के डेमो में उम्र ' + range + ' साल और न्यूनतम योग्यता ' + minimum + ' है।');
+  const ageReason = Number.isInteger(age) && !match.age ? L(l,
+    'Aapki batayi umar ' + age + ' saal is demo range mein nahi hai.',
+    'The age you gave, ' + age + ', is outside that range.',
+    'बताई गई उम्र ' + age + ' साल इस सीमा में नहीं आती।') : '';
+  const qualificationReason = match.qualification === false ? L(l,
+    'Batayi gayi qualification demo minimum se kam hai.',
+    'The qualification you gave is below that demo minimum.',
+    'बताई गई योग्यता डेमो की न्यूनतम योग्यता से कम है।') : '';
+  return [criteria, ageReason, qualificationReason].filter(Boolean).join(' ');
+}
+
+export function recruitmentHelp(raw, l, previousProfile, form) {
+  const p = prep(raw);
+  const criteriaQuestion = hasKw(p, ['age limit', 'age range', 'minimum qualification', 'eligibility criteria', 'आयु सीमा', 'उम्र की सीमा', 'उम्र कितनी', 'न्यूनतम योग्यता', 'पात्रता']);
+  const jobs = RECRUITMENT_JOBS.filter((job) => hasKw(p, job.kw)
+    || hasKw(p, job.id === 'police' ? ['police', 'पुलिस'] : ['defence', 'defense', 'डिफेंस', 'डिफेन्स', 'रक्षा'])
+    || (criteriaQuestion && form?.id === 'job_' + job.id));
+  if (!jobs.length || hasKw(p, ['complaint', 'shikayat', 'शिकायत'])) return null;
+  const explain = criteriaQuestion || hasKw(p, [
+    'why', 'क्यों', 'क्यो', 'kyun', 'kyo', 'missing', 'not there', 'not showing', 'not listed', 'not available', 'नहीं दिख', 'नहीं दिख रही', 'ऑप्शन में नहीं है', 'विकल्प में नहीं है',
+  ]);
+  const apply = hasKw(p, ['apply', 'आवेदन', 'अप्लाई', 'join', 'जॉइन', 'फॉर्म भरना']) || isCreateRequest(raw);
+  if (!explain && (!apply || hasKw(p, ['do not', "don't", 'मत', 'नहीं']))) return null;
+  if (!explain && jobs.length === 1) {
+    const id = 'job_' + jobs[0].id;
+    if (form?.id === id) return null;
+    return begin(id, raw, l);
+  }
+  if (!explain) {
+    const choice = L(l, 'Demo application shuru karne ke liye ek bharti chuniye.', 'Choose a recruitment to start a demo application.', 'डेमो आवेदन शुरू करने के लिए एक भर्ती चुनिए।');
+    const actions = jobs.map((job) => ({ label: recruitmentName(job, l), cmd: 'prepare', value: 'job_' + job.id }));
+    return { form: null, msgs: [m(choice, { actions })] };
+  }
+  const { age, qualification } = extract(raw);
+  const profile = { age: age ?? previousProfile?.age, qualification: qualification ?? previousProfile?.qualification };
+  const actions = jobs.map((job) => ({ label: recruitmentName(job, l), cmd: 'prepare', value: 'job:info:' + job.id }));
+  const text = [...jobs.map((job) => recruitmentCriteria(job, profile, l)), verifyCriteria(l)].join('\n');
+  return { form, msgs: [recruitmentMessage(text, l, actions)] };
+}
 
 function jobMismatch(fields, jobs, l) {
   const { age, qualification } = fields;
@@ -435,15 +521,20 @@ function updateMenu(type, id, l) {
 }
 
 function review(s, l) {
-  const sv = SERVICES[s.id], rows = sv.fields.map((k) => ({ key: k, label: lab(k, 'en'), value: s.fields[k] == null ? '' : fmt(k, s.fields[k]) }));
+  const sv = SERVICES[s.id], rows = sv.fields.map((k) => ({ key: k, label: lab(k, l === 'hi' && k in PERCENTAGE_FIELDS ? 'hi' : 'en'), value: s.fields[k] == null ? '' : fmt(k, s.fields[k]) }));
   let note = '';
   if (s.id === 'police_complaint') note = 'COMPLAINT DRAFT prepared by BolSeva — not an FIR, not sent to the police. Your description is kept in your own words.';
-  let eligibilityWarning = sv.job ? jobMismatch(s.fields, [sv.job], l) : '';
+  const recruitment = RECRUITMENT_JOBS.includes(sv.job);
+  let eligibilityWarning = sv.job && !recruitment ? jobMismatch(s.fields, [sv.job], l) : '';
+  if (recruitment && Number.isInteger(s.fields.age) && !jobEligibility(sv.job, { age: s.fields.age }).age) {
+    eligibilityWarning = recruitmentCriteria(sv.job, s.fields, l) + ' ' + verifyCriteria(l);
+  }
   if (s.id === 'scheme_pension' && s.fields.age != null && RULES.pension(s.fields).ok === false) {
     eligibilityWarning = L(l, 'Old Age Pension ki demo ayu-seema 60 saal se shuru hoti hai.', 'The age entered is below the Old Age Pension demo minimum of 60. Check the age before confirming.', 'दर्ज उम्र वृद्धावस्था पेंशन की डेमो न्यूनतम आयु 60 साल से कम है। पुष्टि से पहले उम्र जाँच लें।');
     note = eligibilityWarning;
   }
-  if (sv.job) note = eligibilityWarning || `${L(l,
+  if (recruitment) note = eligibilityWarning;
+  else if (sv.job) note = eligibilityWarning || `${L(l,
     'Aapki umar aur qualification demo criteria se milti hain.',
     'Your age and qualification match the demo criteria.',
     'आपकी उम्र और योग्यता डेमो मानदंडों से मेल खाती हैं।')} ${verifyCriteria(l)}`;
@@ -451,7 +542,8 @@ function review(s, l) {
   if (s.fields.stateInferred) note += ' State was taken from the city you said — please check it.';
   const q = L(l, 'Kya yeh sahi hai? Confirm karne par BolSeva local request banayega (official submission nahi).', 'Is this correct? On confirm BolSeva creates a local assistance request (not an official submission).', 'क्या यह सही है? कन्फ़र्म करने पर बोलसेवा लोकल रिक्वेस्ट बनाएगा (आधिकारिक सबमिशन नहीं)।');
   const correctionCue = L(l, 'Sahi karne ke liye boliye “jaankari badlo”.', 'To make a correction, say “change details”.', 'जानकारी सुधारने के लिए बोलें “जानकारी बदलो”।');
-  return { form: { ...s, stage: 'review' }, msgs: [m(q, { speak: [eligibilityWarning, q, correctionCue].filter(Boolean).join(' '), card: { type: 'form-review', title: sv.title, rows, note }, actions: [{ label: L(l, 'Haan, confirm karein', 'Yes, confirm', 'हाँ, कन्फ़र्म करें'), cmd: 'confirm', kind: 'ok' }, { label: L(l, 'Details badlein', 'Edit details', 'जानकारी बदलें'), cmd: 'edit' }, { label: L(l, 'Cancel', 'Cancel', 'रद्द करें'), cmd: 'cancel' }] })] };
+  const spokenWarning = recruitment ? speakRecruitment(eligibilityWarning, l) : eligibilityWarning;
+  return { form: { ...s, stage: 'review' }, msgs: [m(q, { speak: [spokenWarning, q, correctionCue].filter(Boolean).join(' '), card: { type: 'form-review', title: sv.title, rows, note }, actions: [{ label: L(l, 'Haan, confirm karein', 'Yes, confirm', 'हाँ, कन्फ़र्म करें'), cmd: 'confirm', kind: 'ok' }, { label: L(l, 'Details badlein', 'Edit details', 'जानकारी बदलें'), cmd: 'edit' }, { label: L(l, 'Cancel', 'Cancel', 'रद्द करें'), cmd: 'cancel' }] })] };
 }
 function nextAsk(s, l) {
   if (s.id === 'scheme_screen' && !s.target && ['business', 'other'].includes(s.fields.occupation)) {
@@ -575,13 +667,23 @@ function collect(s, raw, l) {
       && unlistedOccupation(raw, s.asking === 'occupation' && !e.gender && e.age == null)) e.occupation = 'other';
   const keys = SERVICES[s.id].fields;
   const keep = isComplaint ? keys : keys.concat(['stateInferred', 'stream']);
+  if (s.asking === 'name' && !e.name) {
+    const firstField = raw.matchAll(DETAIL_START).next().value;
+    const hasOtherField = keys.some((key) => key !== 'name' && e[key] != null);
+    const separateLine = firstField?.index > 0 && /[,।;.!?\r\n]\s*$/u.test(raw.slice(0, firstField.index + 1));
+    const leadingName = separateLine && hasOtherField ? nameClause(raw.slice(0, firstField.index)) : '';
+    if (/^[\p{L}\p{M}][\p{L}\p{M} .’'-]*$/u.test(leadingName)
+        && !/\b(?:want|need|apply|live|from|report|complaint|stolen)\b|चाहिए|आवेदन|शिकायत|रहती|रहता/iu.test(leadingName)) {
+      e.name = parseName(leadingName);
+    }
+  }
   if (isComplaint && s.asking === 'name' && !e.name) {
     const leadingName = raw.trim().match(/^([^,.।:]+?)\s+(?:क्या हुआ|kya hua|what happened)(?=\s|[:=])/iu)?.[1];
     if (leadingName && leadingName.split(/\s+/).length <= 4) e.name = parseName(leadingName);
   }
   if (isComplaint && !s.fields.incidentDescription) e.incidentDescription ??= complaintNarrative(raw);
   const fields = { ...s.fields };
-  for (const [k, v] of Object.entries(e)) if (keep.includes(k)) fields[k] = v;
+  for (const [k, v] of Object.entries(e)) if (keep.includes(k) && v != null && validValue(s.id, k, v)) fields[k] = v;
   const sk = /^(skip|koi nahi|none|pata nahi|नहीं पता|कोई नहीं)$/i.test(raw.trim());
   if (s.asking && (SERVICES[s.id].optional || []).includes(s.asking) && sk) fields[s.asking] = 'Not provided';
   const batch = isComplaint && keys.some((k) => k !== s.asking && e[k] != null);
@@ -609,7 +711,7 @@ function results(s, l) {
   if (sv.results === 'jobs') {
     const list = searchJobs({ qualLevel: qualLevelOf(f.qualification), age: f.age }).slice(0, 6);
     const text = L(l, `Aapki qualification (${f.qualification}) aur umar (${f.age}) ke hisaab se yeh categories sambhav hain (sample jaankari, live vacancy nahi). Details ke liye dabaiye:`, `Based on your qualification (${f.qualification}) and age (${f.age}), these categories may suit you (sample information, not live vacancies). Tap one for details:`, `आपकी योग्यता (${f.qualification}) और उम्र (${f.age}) के हिसाब से ये श्रेणियां संभव हैं (नमूना जानकारी, लाइव रिक्ति नहीं)। विवरण के लिए दबाइए:`);
-    return { form: null, msgs: [m(list.length ? text : jobMismatch(f, JOBS, l), { actions: list.map((j) => ({ label: j.title, cmd: 'prepare', value: `job:info:${j.id}` })) })] };
+    return { form: null, jobProfile: { age: f.age, qualification: f.qualification }, msgs: [m(list.length ? text : jobMismatch(f, JOBS, l), { actions: list.map((j) => ({ label: j.title, cmd: 'prepare', value: `job:info:${j.id}` })) })] };
   }
   const rows = Object.keys(RULES).map((id) => ({ id, name: ALL[id].name, ...RULES[id](f) })).filter((r) => r.ok !== false);
   rows.sort((a, b) => (s.target === b.id) - (s.target === a.id) || (b.ok === true) - (a.ok === true));
@@ -695,7 +797,7 @@ export function step(s, inp, l) {
     if (key || correction || s.stage === 'chooseEdit') return editPrompt(s, l, key);
   }
   if (s.stage === 'review') {
-    if (cmd === 'confirm' || /^(?:(?:yes|han|ha)(?: please| confirm(?: it| karein| karo)?)?|confirm(?: it| karein| karo)?|हा|हां|(?:हां )?(?:कंफर्म|कन्फर्म)(?: करें| करो)?|पुष्टि करें)$/.test(p)) {
+    if (cmd === 'confirm' || REVIEW_AGREEMENTS.has(p) || /^(?:(?:yes|han|ha)(?: please| confirm(?: it| karein| karo)?)?|confirm(?: it| karein| karo)?|हा|हां|(?:हां )?(?:कंफर्म|कन्फर्म)(?: करें| करो)?|पुष्टि करें)$/.test(p)) {
       if (missing(s).length) return nextAsk(s, l);
       const sv = SERVICES[s.id], portal = s.portal || sv.portal, rec = commit(s, sv, portal);
       if (!rec) return { form: null, msgs: [m(L(l, 'Yeh demo application ab available nahi hai. Naya form shuru karein.', 'This demo application is no longer available. Start a new form.', 'यह डेमो आवेदन अब उपलब्ध नहीं है। नया फ़ॉर्म शुरू करें।'))] };

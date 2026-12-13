@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { handle, fresh } from './engine.js';
 import { detectLang } from './nlu.js';
+import { AI_PATH, aiRequest, applyAiReply } from './ai.js';
 import { speak, stopSpeak, startListening, abortListen, srSupported, hasVoice, onVoicesChange } from './speech.js';
 import { SCHEMES, STATUS } from './data.js';
 import { DOCS, POLICE, searchCatalog } from './forms.js';
@@ -236,6 +237,9 @@ export default function App() {
   const [reqs, setReqs] = useState(getAllApplications);
   const [auto, setAuto] = useState(true);
   const [heard, setHeard] = useState('');
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [aiOptIn, setAiOptIn] = useState(false);
+  const aiRef = useRef(false);
   const [consent, setConsent] = useState(() => { try { return sessionStorage.getItem('bolseva.consent') === '1'; } catch { return false; } });
   const [askConsent, setAskConsent] = useState(false);
   const [perm, setPerm] = useState('prompt');
@@ -248,6 +252,14 @@ export default function App() {
 
   useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [msgs, heard]);
   useEffect(() => onVoicesChange(() => setVoiceTick((x) => x + 1)), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(AI_PATH, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((info) => { if (!controller.signal.aborted) setAiAvailable(info?.enabled === true); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     if (!navigator.permissions?.query) return;
     navigator.permissions.query({ name: 'microphone' }).then((p) => { setPerm(p.state); p.onchange = () => setPerm(p.state); }).catch(() => {});
@@ -264,8 +276,28 @@ export default function App() {
     if (label) push({ who: 'user', text: redactTranscript(label), voice: input.via === 'voice' });
     setMic('processing'); await sleep(250);
     if (id !== runId.current) return;
-    const r = handle(st.current, { ...input, admin: adminRef.current }, l);
-    st.current = r.state; setHeard('');
+    const previous = st.current;
+    let r = handle(previous, { ...input, admin: adminRef.current }, l);
+    st.current = r.state;
+    const request = aiRef.current ? aiRequest(previous, r, input) : null;
+    if (request) {
+      let suggestion;
+      try {
+        const response = await fetch(AI_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (response.ok) suggestion = await response.json();
+      } catch { /* Continue with the local result if Gemini is unavailable. */ }
+      if (id !== runId.current) return;
+      if (suggestion && aiRef.current) {
+        r = applyAiReply(r, request, suggestion, l);
+        st.current = r.state;
+      }
+    }
+    setHeard('');
     push(...r.msgs.map((m) => ({ who: 'bot', ...m })));
     setReqs(getAllApplications());
     if (r.focus) inputRef.current?.focus();
@@ -392,6 +424,10 @@ export default function App() {
               ))}
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="w-5 h-5" /> Jawab ke baad mic apne aap on ho</label>
+            {aiAvailable && <label className="mt-3 flex items-start gap-2 text-sm" title={tx(['Zaroorat par demo message ka text Google ko bheja jaata hai. Sirf kalpanik jaankari dein.', 'This sends the current demo message to Google when needed. Use fictional details only.', 'ज़रूरत पड़ने पर डेमो संदेश का टेक्स्ट Google को भेजा जाता है। सिर्फ़ काल्पनिक जानकारी दें।'], curLang())}>
+              <input type="checkbox" checked={aiOptIn} onChange={(e) => { aiRef.current = e.target.checked; setAiOptIn(e.target.checked); }} className="w-5 h-5 shrink-0" />
+              <span>{tx(['Use Gemini', 'Use Gemini', 'ज़रूरत पड़ने पर Gemini की मदद लें'], curLang())}</span>
+            </label>}
             {!srSupported && <p className="mt-3 text-sm bg-marigold/30 border-2 border-marigold rounded-lg p-2">Is browser mein voice support nahi hai. Neeche likhkar bataiye — kaam wahi rahega. (Chrome ya Edge try karein.)</p>}
             {perm === 'denied' && <p className="mt-3 text-sm bg-rust/10 border-2 border-rust rounded-lg p-2">Mic ki permission blocked hai. Address bar ke lock icon se Microphone ko Allow karein aur page refresh karein.</p>}
             {showHiNote && <p className="mt-3 text-sm bg-marigold/30 border-2 border-marigold rounded-lg p-2">Is device mein Hindi voice install nahi hai, isliye awaaz English accent mein ho sakti hai. Text hamesha screen par dikhega.</p>}
@@ -454,7 +490,13 @@ export default function App() {
               })}
             </div>
             <form onSubmit={submitText} className="mt-4 flex gap-2">
-              <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Yahan likhein (type here)..." aria-label="Type your message" className="flex-1 min-w-0 rounded-xl border-2 border-ink px-4 py-3 text-lg bg-white" />
+              <textarea ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} rows={1}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  e.currentTarget.form.requestSubmit();
+                }}
+                placeholder="Yahan likhein (type here)..." aria-label="Type your message" className="flex-1 min-w-0 resize-none rounded-xl border-2 border-ink px-4 py-3 text-lg bg-white" />
               <button type="submit" className="px-5 rounded-xl bg-ink text-white font-bold">Bhejein</button>
             </form>
             <p className="mt-2 text-xs text-ink/60">Kripya Aadhaar number, OTP ya bank details kabhi na batayein. BolSeva yeh kabhi nahi maangta.</p>

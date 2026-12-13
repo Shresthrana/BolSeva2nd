@@ -1,5 +1,10 @@
 services:
   bolseva:
     build: .
+    environment:
+      BOLSEVA_CONTAINER: '1'
+      GEMINI_API_KEY: '${GEMINI_API_KEY:-}'
+      GEMINI_MODEL: '${GEMINI_MODEL:-gemini-3.1-flash-lite}'
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
+      - "[::1]:3000:3000"
