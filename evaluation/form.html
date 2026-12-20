@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conventional forms | BolSeva study</title>
+  <style>
+    :root { color-scheme: light; font: 1rem/1.5 system-ui, sans-serif; color: #192638; background: #eef5ef; }
+    main { max-width: 42rem; margin: 3rem auto; padding: 0 1rem; }
+    form { background: white; padding: 1.25rem; border: 1px solid #a4b5a8; border-radius: .75rem; margin: 1rem 0; }
+    h1, h2 { line-height: 1.2; }
+    h2 { margin-top: 0; }
+    label { display: block; margin-top: .8rem; }
+    input, textarea { display: block; width: 100%; box-sizing: border-box; padding: .55rem; font: inherit; }
+    button { margin-top: 1rem; padding: .55rem .9rem; font: inherit; }
+    output { display: block; margin-top: .75rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Conventional forms</h1>
+    <p>Use the fictional details on your task card.</p>
+    <form data-title="Driving licence application">
+      <h2>Driving licence application</h2>
+      <label>Name <input name="Name" required></label>
+      <label>Age <input name="Age" type="number" min="14" max="100" required></label>
+      <label>Address <textarea name="Address" required></textarea></label>
+      <label>State <input name="State" required></label>
+      <button type="submit">Review</button>
+      <button type="button" hidden>Confirm</button>
+      <output aria-live="polite"></output>
+    </form>
+    <form data-title="Theft complaint draft">
+      <h2>Theft complaint draft</h2>
+      <label>Name <input name="Name" required></label>
+      <label>What happened <textarea name="What happened" required></textarea></label>
+      <label>Incident date <input name="Incident date" type="date" required></label>
+      <label>Incident location <input name="Incident location" required></label>
+      <button type="submit">Review</button>
+      <button type="button" hidden>Confirm</button>
+      <output aria-live="polite"></output>
+    </form>
+  </main>
+  <script>
+    for (const form of document.forms) {
+      const output = form.querySelector('output');
+      const confirm = form.querySelector('[type=button]');
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const rows = Array.from(new FormData(form), ([label, value]) => label + ': ' + value);
+        output.textContent = rows.join('\n');
+        confirm.hidden = false;
+      });
+      form.addEventListener('input', () => {
+        output.textContent = '';
+        confirm.hidden = true;
+      });
+      confirm.addEventListener('click', () => {
+        output.textContent = 'Confirmed: ' + form.dataset.title + '.';
+        confirm.hidden = true;
+      });
+    }
+  </script>
+</body>
+</html>
